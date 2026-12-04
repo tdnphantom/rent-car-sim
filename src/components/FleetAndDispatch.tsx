@@ -346,6 +346,9 @@ export const FleetAndDispatch: React.FC = () => {
                   {cash < sellShortfall && t(' — you do not have enough cash, so the sale will be refused')}.
                 </p>
               )}
+              {sellTarget.isStarterGift && (
+                <p className="text-xs text-amber-300">{t('This was a starter gift: the dealer pays nothing for it, and the car is gone once sold.')}</p>
+              )}
               <p className="text-xs text-slate-500">{t('This cannot be undone.')}</p>
             </div>
           )
@@ -492,6 +495,11 @@ export const FleetAndDispatch: React.FC = () => {
                               title={`${t('Rentals pay')} ${(getSubsidizedIncomeCut(vehicle) * 100).toFixed(1).replace('.0', '')}% ${t('less and breakdowns are')} ${getSubsidizedIncidentMultiplier(vehicle).toFixed(2).replace(/0$/, '')}× ${t('as likely')} ${t('until the tank is refilled with normal fuel.')}`}
                             >
                               {tankKind === 'mixed' ? t('Mixed tank') : `${subProfile?.shortName ?? ''} ${t('tank')}`}
+                            </span>
+                          )}
+                          {vehicle.isStarterGift && (
+                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                              {t('Starter Gift (Rp 0 Resale)')}
                             </span>
                           )}
                           {vehicle.fuelDamage && (
@@ -936,6 +944,7 @@ export const FleetAndDispatch: React.FC = () => {
                         >
                           <BadgeDollarSign className="h-3.5 w-3.5 text-emerald-400" />
                           {t('Sell Unit')}
+                          {vehicle.isStarterGift && <NoTranslate className="text-slate-400">(Rp 0)</NoTranslate>}
                         </button>
                       </div>
                     )}

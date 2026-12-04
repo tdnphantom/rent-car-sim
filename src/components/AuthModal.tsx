@@ -122,7 +122,7 @@ export const AuthModal: React.FC = () => {
             </span>
           </h1>
           <p className="mt-4 max-w-lg text-sm leading-relaxed text-slate-400 sm:text-base">
-            {t('Start with Rp 100.000.000 and a free car, grow your fleet, keep customers happy and stay ahead of the loan payments.')}
+            {t('Pick your starter background, get a free car, grow your fleet, keep customers happy and stay ahead of the loan payments.')}
           </p>
 
           <ul className="mt-8 hidden gap-3 sm:grid sm:grid-cols-2">

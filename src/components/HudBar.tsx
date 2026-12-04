@@ -588,7 +588,7 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
         open={confirmResetOpen}
         tone="danger"
         title={t('Reset all progress?')}
-        message="Your fleet, loans and ledger will be wiped and a new company will start with Rp 100.000.000. Export a save first if you want to keep this run."
+        message="Your fleet, loans and ledger will be wiped and you will found a new company, choosing a starter background again. Export a save first if you want to keep this run."
         confirmLabel="Reset game"
         requireText="NEW GAME"
         onConfirm={handleConfirmReset}

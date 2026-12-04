@@ -1948,7 +1948,8 @@ export const calculateResaleValue = (
   spec: VehicleCatalogItem | undefined = getCatalogItem(vehicle.catalogId),
   now?: number
 ): number => {
-  if (!spec) return 0;
+  // A gifted starter car cannot be turned into cash
+  if (!spec || vehicle.isStarterGift) return 0;
   const ageYears = getVehicleAgeYears(vehicle, now);
   const value =
     vehicleBaseValue(spec, ageYears, vehicle.odometerKm) *

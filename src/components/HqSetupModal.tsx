@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { MapPinned } from 'lucide-react';
+import { DEFAULT_STARTER } from '../data/legalConfig';
 import { CITIES } from '../engine/simulation';
 import { useT } from '../i18n/useT';
 import { useGameStore } from '../store/useGameStore';
 import { ModalShell } from './ModalShell';
 import { NoTranslate } from './NoTranslate';
+import { StarterPicker } from './StarterPicker';
 
 const mult = (m: number): string => `×${m.toFixed(2).replace(/0$/, '')}`;
 
@@ -61,11 +63,14 @@ export const HqSetupModal: React.FC<{ open: boolean }> = ({ open }) => {
   const t = useT();
   const select = useGameStore((s) => s.selectInitialHq);
   const carCount = useGameStore((s) => s.fleet.length);
+  // Only a company being founded gets a background; older saves that merely lack an HQ do not
+  const founding = useGameStore((s) => s.starterCarPending === true && s.fleet.length === 0);
+  const [difficulty, setDifficulty] = useState(DEFAULT_STARTER);
   const [picked, setPicked] = useState<string>(CITIES[0]?.id ?? '');
   const [error, setError] = useState<string | null>(null);
 
   const confirm = () => {
-    const res = select(picked);
+    const res = select(picked, difficulty);
     if (!res.ok) setError(res.error ?? t('Could not set the HQ.'));
   };
 
@@ -78,6 +83,13 @@ export const HqSetupModal: React.FC<{ open: boolean }> = ({ open }) => {
       icon={<MapPinned className="h-4 w-4 text-sky-400" />}
       widthClass="max-w-3xl"
     >
+      {founding && (
+        <section className="mb-4">
+          <h3 className="mb-2 text-xs font-bold text-slate-200">{t('Starter Background')}</h3>
+          <StarterPicker value={difficulty} onChange={setDifficulty} />
+          <h3 className="mt-4 text-xs font-bold text-slate-200">{t('HQ city')}</h3>
+        </section>
+      )}
       <p className="text-xs text-slate-400">
         {t('Your HQ city sets your licence plate, where customers book trips, and your payouts, fuel burn, wear and tax. You can move later, for a fee.')}
         {carCount > 0 && (

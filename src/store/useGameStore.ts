@@ -2,13 +2,14 @@ import {
   DAYS_PER_YEAR, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { DAYS_PER_PLATE_CYCLE, STARTER_VEHICLE_ID, DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
+import { DAYS_PER_PLATE_CYCLE, DEFAULT_STARTER, STARTER_PRESETS, DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
 import {
   advanceFinancialManager,
   advanceSimulationTick,
   calculateMonthlyInstallment,
   calculateLoanPayoff,
   calculateRefuelQuote,
+  VEHICLE_CATALOG,
   calculateResaleValue,
   createCustomRentalRequest,
   createRentalRequest,
@@ -114,6 +115,7 @@ import {
 } from '../engine/simulation';
 import { CHEAT_CASH, resetMoneyCheats, useCheatStore } from './useCheatStore';
 import type {
+  StarterDifficulty,
   PushedEvent,
   DailyFinance,
   DepositoPosition,
@@ -140,7 +142,7 @@ import type {
   TripEventKind,
 } from '../types/game';
 
-export const INITIAL_CASH_IDR = 100_000_000;
+export const INITIAL_CASH_IDR = STARTER_PRESETS[DEFAULT_STARTER].cash;
 
 interface ActionResult {
   ok: boolean;
@@ -353,7 +355,7 @@ interface GameActions {
   /** "Continue anyway" on the soft-bankruptcy warning */
   dismissBankruptcyPrompt: () => void;
   /** First-time HQ choice (also asked once of saves from before cities existed). Free: plates are re-tagged. */
-  selectInitialHq: (cityId: string) => ActionResult;
+  selectInitialHq: (cityId: string, difficulty?: StarterDifficulty) => ActionResult;
   /**
    * Moves HQ. With immediateMutasi every car is re-plated now (base fee + a mutasi fee per car).
    * Without it only the base fee is paid: cars keep their old plates, pay +10% annual tax,
@@ -445,8 +447,10 @@ const starterTaxCycle = (day: number) => ({
 });
 
 /** The free, brand-new first car of a company: company paint, HQ plate, tax cycles starting today */
-function createStarterVehicle(state: GameState, cityId: string, platePrefix: string): OwnedVehicle | null {
-  const catalog = getCatalogItem(STARTER_VEHICLE_ID);
+function createStarterVehicle(state: GameState, cityId: string, platePrefix: string, difficulty: StarterDifficulty): OwnedVehicle | null {
+  const preset = STARTER_PRESETS[difficulty];
+  const pool = VEHICLE_CATALOG.filter((c) => c.category === preset.randomCategory);
+  const catalog = preset.vehicleId ? getCatalogItem(preset.vehicleId) : pool[Math.floor(Math.random() * pool.length)];
   if (!catalog) return null;
   return {
     uid: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -457,7 +461,7 @@ function createStarterVehicle(state: GameState, cityId: string, platePrefix: str
     fuelLevel: 100,
     status: 'idle',
     insuranceType: 'tlo',
-    fuelGrade: 'ron90',
+    ...(preset.isGift ? { isStarterGift: true } : {}),
     modelYear: catalog.year,
     purchasedAtHour: state.totalHoursElapsed,
     ageYearsAtPurchase: 0,
@@ -866,16 +870,18 @@ export const useGameStore = create<GameStore>()(
       setLanguage: (language) => set({ language }),
       toggleShowCarImages: () => set((state) => ({ showCarImages: !state.showCarImages })),
 
-      selectInitialHq: (cityId) => {
+      selectInitialHq: (cityId, difficulty = DEFAULT_STARTER) => {
         const state = get();
         const city = getCity(cityId);
         if (!city) return { ok: false, error: 'Unknown city.' };
         if (state.hqCityId !== null) return { ok: false, error: 'Your HQ is already set. Use relocation to move it.' };
         const day = getCurrentDay(state.totalHoursElapsed);
-        const starter = state.starterCarPending && state.fleet.length === 0 ? createStarterVehicle(state, city.id, city.platePrefix) : null;
+        const starter = state.starterCarPending && state.fleet.length === 0 ? createStarterVehicle(state, city.id, city.platePrefix, difficulty) : null;
         set({
           hqCityId: city.id,
           starterCarPending: false,
+          // The chosen background sets the opening cash, only for a company that is just being founded
+          ...(starter ? { cash: STARTER_PRESETS[difficulty].cash } : {}),
           // Cars you already own keep their place in the garage; their plates just take the city's code (free)
           fleet: [
             ...state.fleet.map((v) => ({

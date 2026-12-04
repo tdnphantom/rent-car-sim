@@ -1,4 +1,4 @@
-import type { LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype } from '../types/game';
+import type { LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype, CarCategory, StarterDifficulty } from '../types/game';
 
 export const DAYS_PER_YEAR = 360;
 export const DAYS_PER_PLATE_CYCLE = 1800; // 5 in-game years
@@ -371,8 +371,16 @@ export const KNOCK_WEAR_MULT = 1.4;
 export const FOULING_CHANCE_PER_KM = 0.00006;
 export const FOULING_COST_IDR: [number, number] = [2_500_000, 8_000_000];
 
-/** The free car every new company receives (an id in cars.json) */
-export const STARTER_VEHICLE_ID = 'dyb-atto-3-superior';
+/**
+ * Starter backgrounds offered to a new company. The car is either one model (an id in cars.json) or a
+ * random one from a whole category. A gift car cannot be sold for cash.
+ */
+export const STARTER_PRESETS: Record<StarterDifficulty, { label: string; blurb: string; cash: number; vehicleId?: string; randomCategory?: CarCategory; isGift?: boolean }> = {
+  born_rich: { label: 'Born Rich', blurb: 'A family gift: plenty of cash and a new electric SUV.', cash: 250_000_000, vehicleId: 'dyb-atto-3-superior', isGift: true },
+  lucky_guy: { label: 'Lucky Guy', blurb: 'A comfortable start with a surprise LCGC.', cash: 150_000_000, randomCategory: 'lcgc' },
+  modal_nyali: { label: 'Pure Grit', blurb: 'Little cash, one honest seven-seater, all courage.', cash: 100_000_000, vehicleId: 'sundats-go-plus-panca-t-mt' },
+};
+export const DEFAULT_STARTER: StarterDifficulty = 'modal_nyali';
 
 /** Below this cash balance there are no collisions, water-hammer damage or pawned cars */
-export const MERCY_CASH_FLOOR_IDR = 50_000_000;
+export const MERCY_CASH_FLOOR_IDR = 100_000_000;

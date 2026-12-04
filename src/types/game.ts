@@ -249,6 +249,8 @@ export type InsuranceType = 'tlo' | 'all_risk';
 export type FuelGradePolicy = 'ron90' | 'ron92';
 
 export interface OwnedVehicle {
+  /** A gifted starter car: it has no resale value */
+  isStarterGift?: boolean;
   uid: string;
   catalogId: string;
   plateNumber: string;
@@ -491,6 +493,9 @@ export interface PushedEvent {
   note: string;
   createdAt: number;
 }
+
+/** The background a new company is founded with: starting cash and the free first car */
+export type StarterDifficulty = 'born_rich' | 'lucky_guy' | 'modal_nyali';
 
 /** How often seasonal/market events occur (set by the player) */
 export type EventFrequency = 'off' | 'rare' | 'normal' | 'often';
