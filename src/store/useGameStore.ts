@@ -1,0 +1,2506 @@
+import {
+  FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
+import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
+import {
+  advanceFinancialManager,
+  advanceSimulationTick,
+  calculateMonthlyInstallment,
+  calculateLoanPayoff,
+  calculateRefuelQuote,
+  calculateResaleValue,
+  createCustomRentalRequest,
+  createRentalRequest,
+  createSpecialCharterRequest,
+  AUTO_DISPATCH_PRICES,
+  ROADSIDE_TIERS,
+  LEGAL_TIERS,
+  LAWYER_RETAINER_MAX_LEVEL,
+  getBackToBackDiscount,
+  getDepositoBreakPenalty,
+  getDepositoRate,
+  getInvestedTotal,
+  MIN_INVESTMENT_IDR,
+  LAWYER_RETAINER_PRICES,
+  BRIBE_COOLDOWN_DAYS,
+  BRIBE_COST,
+  BRIBE_FINE,
+  BRIBE_REPUTATION_SWING,
+  SCANDAL_DAYS,
+  getBribeCaughtChance,
+  isScandalActive,
+  CENTRAL_BANK,
+  EARLY_PAYOFF_FEE_RATE,
+  createCashLoan,
+  getBank,
+  getBankRate,
+  getEarlyPayoffQuote,
+  isBankUnlocked,
+  calculateRelocationCost,
+  canAddVehicle,
+  getCity,
+  getCityOrNeutral,
+  getServiceCostMultiplier,
+  MUTASI_FEE_IDR,
+  retagPlate,
+  MECHANIC_TIERS,
+  blendSubsidizedShare,
+  getServiceQuote,
+  settleVehicleTax,
+  SAMSAT_HOLD_HOURS,
+  planBulkRefuel,
+  planBulkService,
+  VIP_DISPATCH_OPENS_HOURS_BEFORE,
+  VIP_MIN_REPUTATION,
+  VIP_NO_SHOW_GRACE_HOURS,
+  canServeVip,
+  canSubstituteVip,
+  createVipRental,
+  ownsQualifiedVipCar,
+  createCharityRequest,
+  CHARITY_VOLUNTEER_MIN_REPUTATION,
+  getCharityMobilizationCost,
+  createRandomVipBooking,
+  resolveLegalCase as resolveLegalCaseEngine,
+  assignVehicleToRequest,
+  canFulfillRequest,
+  canFullOverhaul,
+  createFinancialManagerCandidates,
+  getFinancialManagerSalary,
+  getFmDepositoBonus,
+  canOverhaul,
+  canRestore,
+  getOverhaulQuote,
+  CHARTER_MIN_CONDITION,
+  CHARTER_MIN_FUEL,
+  CATEGORY_LABEL,
+  normalizeCategory,
+  DEFAULT_UPGRADES,
+  getRouteHubs,
+  calculateRepaintCost,
+  getVehiclePaintId,
+  getLivery,
+  isOffColor,
+  RESPRAY_HOURS,
+  DEFAULT_COMPANY_COLOR,
+  getPaintColor,
+  getListingPaintId,
+  createMarketEvent,
+  TICK_HOURS,
+  type CustomRequestSpec,
+  createUsedListing,
+  DAYS_PER_MONTH,
+  generatePlateNumber,
+  getCatalogItem,
+  getCurrentDay,
+  getFuelPrices,
+  resolveTripEvent,
+} from '../engine/simulation';
+import type {
+  DailyFinance,
+  DepositoPosition,
+  ReksadanaFundType,
+  ReksadanaHolding,
+  EventFrequency,
+  GameSpeed,
+  GameState,
+  UpgradesState,
+  OverhaulTier,
+  FinancialManagerCandidate,
+  FinanceOfficeLevel,
+  OwnedVehicle,
+  RentalRequest,
+  UsedCarListing,
+  VehicleCatalogItem,
+  BankConfig,
+  CashLoan,
+  VehicleLoan,
+  LedgerEntry,
+  MarketEventKind,
+} from '../types/game';
+
+export const INITIAL_CASH_IDR = 100_000_000;
+
+interface ActionResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface SaleQuote {
+  resaleValue: number;
+  loanPayoff: number;
+  /** resaleValue − loanPayoff; negative means the player must cover the shortfall */
+  netProceeds: number;
+}
+
+const VALID_SPEEDS: GameSpeed[] = [0, 0.5, 1, 2, 4, 12];
+/** Presses of the 4x button in a row that turn it into 12x */
+const TURBO_PRESSES = 3;
+const VALID_FREQUENCIES: EventFrequency[] = ['off', 'rare', 'normal', 'often'];
+
+/**
+ * localStorage writer that coalesces saves: the clock ticks several times per second,
+ * so writing the whole state on every tick would be wasteful. Pending data is flushed
+ * when the tab is hidden or closed so no progress is lost.
+ */
+function createDebouncedLocalStorage(delayMs = 1000) {
+  const pending = new Map<string, string>();
+  let timer: number | undefined;
+  const flush = () => {
+    window.clearTimeout(timer);
+    timer = undefined;
+    pending.forEach((value, key) => localStorage.setItem(key, value));
+    pending.clear();
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush();
+    });
+  }
+  return {
+    getItem: (key: string) => pending.get(key) ?? localStorage.getItem(key),
+    setItem: (key: string, value: string) => {
+      pending.set(key, value);
+      if (timer === undefined) timer = window.setTimeout(flush, delayMs);
+    },
+    removeItem: (key: string) => {
+      pending.delete(key);
+      localStorage.removeItem(key);
+    },
+  };
+}
+
+interface GameActions {
+  setSpeed: (speed: GameSpeed) => void;
+  /** The 4x button: the third press in a row switches to 12x, one more goes back to 4x */
+  pressFastSpeed: () => void;
+  /** Presses of the 4x button so far (not saved) */
+  fastSpeedPresses: number;
+  tick: (hoursStep?: number) => void;
+  buyVehicleCash: (catalogId: string) => ActionResult;
+  buyVehicleInstallment: (
+    catalogId: string,
+    bankId: string,
+    downPaymentPercent: number,
+    tenorMonths: 12 | 24 | 36 | 48 | 60
+  ) => ActionResult;
+  /** Sets the company name and fleet colour. Changing colour respray every unit that doesn't match. */
+  /** Adds one easy booking that fits the player's first car, for the guided tour */
+  spawnTutorialRequest: () => void;
+  setTipsEnabled: (enabled: boolean) => void;
+  markTutorialSeen: () => void;
+  dismissTip: (tipId: string) => void;
+  /** Turns tips back on, brings back closed tips and replays the tutorial */
+  resetTips: () => void;
+  updateCompany: (name: string, colorId: string) => ActionResult;
+  /** Paints one idle car in the company colour; it is away for a day */
+  resprayVehicle: (vehicleUid: string) => ActionResult;
+  buyUsedCash: (listingId: string, respray?: boolean) => ActionResult;
+  buyUsedInstallment: (
+    listingId: string,
+    bankId: string,
+    downPaymentPercent: number,
+    tenorMonths: 12 | 24 | 36 | 48 | 60,
+    respray?: boolean
+  ) => ActionResult;
+  assignRental: (requestId: string, vehicleUid: string) => ActionResult;
+  /** Buys the next auto-dispatch level (levels are bought in order) */
+  buyAutoDispatchUpgrade: () => ActionResult;
+  /** Buys the next in-house roadside assistance level (levels are bought in order) */
+  buyRoadsideUpgrade: () => ActionResult;
+  /** Buys the next Legal Counsel level (levels are bought in order) */
+  buyLegalCounselUpgrade: () => ActionResult;
+  buyLawyerRetainerUpgrade: () => ActionResult;
+  openDeposito: (bankId: string, amount: number, tenorDays: number) => ActionResult;
+  breakDepositoEarly: (depositoId: string) => ActionResult;
+  buyReksadana: (bankId: string, fundType: ReksadanaFundType, amount: number) => ActionResult;
+  requestRedeemReksadana: (holdingId: string) => ActionResult;
+  attemptReputationBribe: () => ActionResult & { caught?: boolean };
+  /** Hires the next in-house mechanic level (levels are bought in order) */
+  buyMechanicUpgrade: () => ActionResult;
+  setAutoRefuelEnabled: (enabled: boolean) => void;
+  setAutoRepairEnabled: (enabled: boolean) => void;
+  /** 0.5–1.0 in steps of 0.05: the share of a car's normal daily rate a booking must pay for a free class upgrade */
+  setClassUpgradeMinRateRatio: (ratio: number) => void;
+  /** Master mechanic only: the condition (%) at which idle cars are serviced automatically */
+  setMechanicThreshold: (percent: number) => void;
+  /** Commits to a VIP job: needs reputation of 85+. Failing it later costs dearly. */
+  acceptVipBooking: (bookingId: string) => ActionResult;
+  declineVipBooking: (bookingId: string) => void;
+  dispatchVipBooking: (bookingId: string, vehicleUid: string) => ActionResult;
+  /** Settles a lawsuit, or fights it in court (win chance depends on Legal Counsel) */
+  resolveLegalCase: (caseId: string, choice: 'settle' | 'fight') => ActionResult & { won?: boolean };
+  setAutoDispatchEnabled: (enabled: boolean) => void;
+  /** Runs an owned lower level on purpose, e.g. level 2 while owning level 3 */
+  setAutoDispatchMode: (mode: 1 | 2 | 3 | 4) => void;
+  setAllowAutoClassUpgrade: (allow: boolean) => void;
+  /** Turns down an auto-dispatch pick; the booking stays for the player to handle */
+  rejectAutoDispatch: (requestId: string) => void;
+  dismissRequest: (requestId: string) => void;
+  startMaintenance: (vehicleUid: string) => ActionResult;
+  /** Sends a worn car to the workshop for a half or full overhaul */
+  startOverhaul: (vehicleUid: string, tier: OverhaulTier) => ActionResult;
+  /** Restores an overhauled used car: the Used mark comes off and it is repainted in the company colour */
+  startRestoration: (vehicleUid: string) => ActionResult;
+  /** `subsidized` fills with Pertalite (cheap, but see the penalties) when the car is allowed to run on it */
+  refuelVehicle: (vehicleUid: string, subsidized?: boolean) => ActionResult;
+  setAutoRefuelSubsidized: (enabled: boolean) => void;
+  setAutoRefuelSubsidizedDiesel: (enabled: boolean) => void;
+  setAutoRefuelOnlyAtNormalPrice: (enabled: boolean) => void;
+  /** Fills every idle car that needs fuel (emptiest first, as far as the cash goes) */
+  /** Pays one car's overdue (or due) annual tax and plate renewal, with any late penalty */
+  payVehicleTax: (vehicleUid: string) => ActionResult & { total?: number };
+  setAutoPayTaxes: (enabled: boolean) => void;
+  /** Holds a car back from auto-dispatch (any status); manual dispatch still works */
+  toggleVehicleReserve: (vehicleUid: string) => void;
+  refuelAllIdle: (subsidized?: { petrol: boolean; diesel: boolean }) => ActionResult & { count?: number; total?: number; skipped?: number };
+  /** Services every idle car below the given condition (free in-house bays first) */
+  serviceAllBelow: (belowPercent: number) => ActionResult & { count?: number; total?: number; skipped?: number };
+  clearVehicleAlert: (vehicleUid: string) => void;
+  setAutoPauseOnEvents: (enabled: boolean) => void;
+  /** 'off' also ends any seasonal events currently running */
+  setEventFrequency: (frequency: EventFrequency) => void;
+  resolveTripEvent: (vehicleUid: string, optionId: 'a' | 'b') => ActionResult;
+  getSaleQuote: (vehicleUid: string) => SaleQuote | null;
+  sellVehicle: (vehicleUid: string) => ActionResult & { netProceeds?: number };
+  /** Superuser cheat tools. Gated in the UI only: the game itself runs in the browser. */
+  cheatAddCash: (amount: number) => void;
+  cheatSetReputation: (value: number) => void;
+  /** Fast-forwards the simulation by the given number of in-game hours */
+  cheatAdvanceTime: (hours: number) => void;
+  cheatSpawnRequests: (count: number) => void;
+  cheatAddCustomRequest: (spec: CustomRequestSpec) => void;
+  cheatClearRequests: () => void;
+  cheatGiveVehicle: (catalogId: string, condition?: number) => ActionResult;
+  cheatRepairIdleFleet: () => void;
+  cheatClearLoans: () => void;
+  cheatStartMarketEvent: (kind: MarketEventKind) => void;
+  cheatClearMarketEvents: () => void;
+  cheatRefreshUsedLot: () => void;
+  cheatSpawnVipOffer: () => void;
+  /** Adds a Special Charter booking now, ignoring reputation, scandal and the open-charter limit */
+  cheatSpawnSpecialCharter: (flavour?: 'green' | 'petrolhead') => void;
+  /** Raises the Audit Alert on the hired Financial Manager now: the 48-hour window starts today */
+  cheatTriggerAudit: () => ActionResult;
+  /** Skips the 48-hour window: the hired manager steals now, with the usual cap and lawyer recovery */
+  cheatTriggerEmbezzlement: () => ActionResult & { stolen?: number; recovering?: number };
+  /** Adds a disaster-relief request now, ignoring reputation, cooldown and fleet checks */
+  cheatSpawnCharityMission: (tier?: 'regional' | 'remote') => ActionResult;
+  /** Forgets the last relief offer so the 540-day cooldown no longer applies */
+  cheatResetCharityCooldown: () => void;
+  exportSaveJson: () => string;
+  importSaveJson: (rawJson: string) => ActionResult;
+  resetGame: () => void;
+  /** Borrows a bank's full working-capital limit (one loan per bank at a time, banks you qualify for) */
+  takeWorkingCapitalLoan: (bankId: string, tenorMonths: 12 | 24 | 36) => ActionResult;
+  /** Settles one loan now: what is still owed plus a 2% early-settlement fee */
+  payoffSingleLoan: (loanId: string, kind: 'vehicle' | 'cash') => ActionResult & { total?: number };
+  /** Settles every loan in one payment if the cash covers all of it */
+  payoffAllLoans: () => ActionResult & { total?: number; count?: number };
+  /** "Continue anyway" on the soft-bankruptcy warning */
+  dismissBankruptcyPrompt: () => void;
+  /** First-time HQ choice (also asked once of saves from before cities existed). Free: plates are re-tagged. */
+  selectInitialHq: (cityId: string) => ActionResult;
+  /**
+   * Moves HQ. With immediateMutasi every car is re-plated now (base fee + a mutasi fee per car).
+   * Without it only the base fee is paid: cars keep their old plates, pay +10% annual tax,
+   * and are re-plated at their next 5-year renewal.
+   */
+  relocateHq: (newCityId: string, immediateMutasi: boolean) => ActionResult;
+  /** Moves up CV, then PT. Raises the fleet limit and lowers tax. */
+  upgradeLegalEntity: () => ActionResult;
+  /** Re-plates one idle car to the HQ city (mutasi), removing its +10% out-of-region tax */
+  mutasiSingleVehicle: (vehicleUid: string) => ActionResult;
+  setLanguage: (language: 'en' | 'id') => void;
+  toggleShowCarImages: () => void;
+  /** Hires a candidate (replacing any current manager) and pays the first month */
+  hireFinancialManager: (candidateId: string) => ActionResult;
+  /** Lets the manager go; during an audit flag this stops the theft */
+  fireFinancialManager: () => ActionResult;
+  rerollFinancialManagerCandidates: () => ActionResult;
+  /** Fills the daily candidate board if it is missing or out of date */
+  refreshFinancialManagerCandidates: () => void;
+  /** Buys the next Finance Office level (CV and PT) */
+  buyFinanceOfficeUpgrade: () => ActionResult;
+  setFinancialManagerAutoInvest: (enabled: boolean) => void;
+  setFinancialManagerInvestLimit: (limit: number | null) => void;
+}
+
+export type GameStore = GameState & GameActions;
+
+function findListing(
+  listings: UsedCarListing[] | undefined,
+  listingId: string
+): { listing: UsedCarListing; catalog: VehicleCatalogItem } | null {
+  const listing = (listings ?? []).find((l) => l.id === listingId);
+  const catalog = listing ? getCatalogItem(listing.catalogId) : undefined;
+  return listing && catalog ? { listing, catalog } : null;
+}
+
+/**
+ * "Buy & Respray": what the paint booth adds to a used purchase, or nothing when the buyer didn't ask for it
+ * or the car already wears the company colour. The fee is paid in cash, never financed.
+ */
+function resprayOnDelivery(respray: boolean, listing: UsedCarListing, catalog: VehicleCatalogItem, companyColor: string, day: number) {
+  if (!respray || getListingPaintId(listing) === companyColor) return { cost: 0, patch: {}, ledger: [] as LedgerEntry[] };
+  const cost = calculateRepaintCost(catalog);
+  return {
+    cost,
+    patch: { paintColor: companyColor, status: 'maintenance' as const, maintenanceRemainingHours: RESPRAY_HOURS, resprayHold: true },
+    ledger: [resprayLedgerEntry(cost, companyColor, catalog, listing.plateNumber, day)],
+  };
+}
+
+const resprayLedgerEntry = (cost: number, companyColor: string, catalog: VehicleCatalogItem, plate: string, day: number): LedgerEntry => ({
+  id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+  day,
+  type: 'expense',
+  category: 'repaint',
+  description: `Respray to ${getPaintColor(companyColor).name}: ${catalog.brand} ${catalog.model} (${plate})`,
+  amount: cost,
+});
+
+/** Fills the overhaul fields on older saves, including cars overhauled under the earlier single-tier system */
+function migrateOverhaulFields(vehicle: OwnedVehicle): OwnedVehicle {
+  const { overhauledAtKm, ...v } = vehicle as OwnedVehicle & { overhauledAtKm?: number };
+  return {
+    ...v,
+    lastOverhaulKm: v.lastOverhaulKm ?? overhauledAtKm ?? 0,
+    overhaulCount: v.overhaulCount ?? 0,
+    inreyenRemainingKm: v.inreyenRemainingKm ?? 0,
+    overhaulPending: (v.overhaulPending as unknown) === true ? 'full' : v.overhaulPending,
+  };
+}
+
+/** Turns a used car listing into a garage unit, carrying over its wear and history */
+/** Why another car can't be bought under the current legal entity, or null */
+function fleetCapError(state: GameState): string | null {
+  if (canAddVehicle(state.fleet.length, state.legalEntity)) return null;
+  const spec = LEGAL_ENTITIES[state.legalEntity];
+  const next = spec.nextTier ? LEGAL_ENTITIES[spec.nextTier].label : null;
+  return `${spec.label} is limited to ${spec.maxFleetSize} vehicles.${next ? ` Upgrade to ${next} in the Upgrades tab.` : ''}`;
+}
+
+/** Tax-cycle fields for a car registered today */
+const taxCycleFor = (day: number) => ({ registeredDay: day, lastAnnualTaxDay: day, lastPlateRenewalDay: day });
+
+function vehicleFromListing(listing: UsedCarListing, now: number, day: number): OwnedVehicle {
+  return {
+    ...taxCycleFor(day),
+    registeredCityId: listing.registeredCityId,
+    uid: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    catalogId: listing.catalogId,
+    plateNumber: listing.plateNumber,
+    odometerKm: listing.odometerKm,
+    condition: listing.condition,
+    fuelLevel: listing.fuelLevel,
+    status: 'idle',
+    isUsed: true,
+    modelYear: listing.modelYear,
+    purchasedAtHour: now,
+    ageYearsAtPurchase: listing.ageYears,
+    usedPayoutCut: listing.payoutCut,
+    // Delivered as it stands; a respray is an optional Garage job
+    paintColor: getListingPaintId(listing),
+  };
+}
+
+/** A saved base rate that is missing or outside the central bank's limits falls back to a safe value */
+function sanitizeBaseRate(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw)
+    ? Math.min(CENTRAL_BANK.maxBaseRate, Math.max(CENTRAL_BANK.minBaseRate, raw))
+    : CENTRAL_BANK.initialBaseRate;
+}
+
+function sanitizeDepositos(raw: unknown): DepositoPosition[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (d): d is DepositoPosition =>
+      d && typeof d.id === 'string' && typeof d.bankId === 'string' && Number.isFinite(d.principal) && Number.isFinite(d.maturityDay) && Number.isFinite(d.annualRate)
+  );
+}
+
+function sanitizeHoldings(raw: unknown): ReksadanaHolding[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (h): h is ReksadanaHolding =>
+      h && typeof h.id === 'string' && typeof h.bankId === 'string' && (h.fundType === 'money_market' || h.fundType === 'fixed_income') && Number.isFinite(h.currentValue)
+  );
+}
+
+/** The Financial Manager fields of a saved game, dropping anything malformed */
+/** null means no limit; anything unreadable (including saves from before the setting) gets the default */
+const sanitizeInvestLimit = (value: unknown): number | null =>
+  value === null ? null : typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : FM_DEFAULT_INVEST_LIMIT_IDR;
+
+function sanitizeFinancialStaff(raw: Partial<GameState>) {
+  const valid = (c: unknown): c is FinancialManagerCandidate => {
+    const x = c as FinancialManagerCandidate | null | undefined;
+    return Boolean(x && typeof x.id === 'string' && typeof x.name === 'string' && x.archetype in FINANCIAL_MANAGERS && Number.isFinite(x.umpMultiplier));
+  };
+  const level = raw.financeOfficeLevel;
+  return {
+    // A manager hired before the Finance Office existed was already investing: grant the full desk
+    financeOfficeLevel: (level === 0 || level === 1 || level === 2 ? level : valid(raw.financialManager) ? 2 : 0) as FinanceOfficeLevel,
+    financialManagerAutoInvest: raw.financialManagerAutoInvest !== false,
+    financialManagerInvestLimit: sanitizeInvestLimit(raw.financialManagerInvestLimit),
+    financialManager: valid(raw.financialManager) && Number.isFinite(raw.financialManager.hiredDay) ? raw.financialManager : null,
+    financialManagerCandidates: Array.isArray(raw.financialManagerCandidates) ? raw.financialManagerCandidates.filter(valid) : [],
+    financialManagerRefreshDay: Number.isFinite(raw.financialManagerRefreshDay) ? raw.financialManagerRefreshDay : undefined,
+    financialManagerRerolls:
+      raw.financialManagerRerolls && Number.isFinite(raw.financialManagerRerolls.month) && Number.isFinite(raw.financialManagerRerolls.used)
+        ? raw.financialManagerRerolls
+        : undefined,
+    financialRecoveries: Array.isArray(raw.financialRecoveries)
+      ? raw.financialRecoveries.filter((r) => r && Number.isFinite(r.dueDay) && Number.isFinite(r.amount))
+      : [],
+  };
+}
+
+function sanitizeFinanceDaily(raw: unknown): DailyFinance[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((r): r is DailyFinance => r && Number.isFinite(r.day) && Number.isFinite(r.revenue) && Number.isFinite(r.opex));
+}
+
+function sanitizeCashLoans(raw: unknown): CashLoan[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (l): l is CashLoan =>
+      l && typeof l.id === 'string' && typeof l.bankId === 'string' && Number.isFinite(l.monthlyInstallment) && Number.isFinite(l.monthsRemaining)
+  );
+}
+
+/** Why a bank would turn this financing request down, or null if it is within its terms */
+function checkBankTerms(state: GameState, bank: BankConfig | undefined, downPaymentPercent: number, tenorMonths: number): string | null {
+  if (!bank) return 'Choose a bank.';
+  if (!isBankUnlocked(bank, state.reputation)) {
+    return `${bank.name} lends only to companies with ${bank.minReputation}% reputation or more (yours is ${Math.round(state.reputation)}%).`;
+  }
+  if (downPaymentPercent < bank.minDownPaymentPercent) {
+    return `${bank.name} needs a down payment of at least ${bank.minDownPaymentPercent}%.`;
+  }
+  if (tenorMonths > bank.maxTenorMonths) return `${bank.name} lends for at most ${bank.maxTenorMonths} months.`;
+  return null;
+}
+
+/** Unknown or missing legal entity (saves from before entities existed) = personal */
+function sanitizeLegalEntity(raw: unknown): GameState['legalEntity'] {
+  return raw === 'cv' || raw === 'pt' ? raw : 'personal';
+}
+
+/** Bookings saved before the class revamp asked for 'economy', which is now LCGC */
+function migrateRequests(requests: RentalRequest[]): RentalRequest[] {
+  return requests.map((r) => ({ ...r, requiredCategory: normalizeCategory(r.requiredCategory) }));
+}
+
+/** Upgrades from older or hand-edited saves: anything missing or out of range falls back to the default */
+function sanitizeUpgrades(raw: unknown): UpgradesState {
+  const u = (raw && typeof raw === 'object' ? raw : {}) as Partial<UpgradesState>;
+  const level = [0, 1, 2, 3, 4].includes(u.autoDispatchLevel as number) ? (u.autoDispatchLevel as UpgradesState['autoDispatchLevel']) : 0;
+  const mode = [0, 1, 2, 3, 4].includes(u.autoDispatchMode as number) ? (u.autoDispatchMode as UpgradesState['autoDispatchMode']) : level;
+  return {
+    autoDispatchLevel: level,
+    autoDispatchMode: (Math.min(mode, level) || level) as UpgradesState['autoDispatchMode'],
+    autoDispatchEnabled: level > 0 && u.autoDispatchEnabled === true,
+    allowAutoClassUpgrade: u.allowAutoClassUpgrade === true,
+    roadsideAssistanceLevel: [0, 1, 2, 3].includes(u.roadsideAssistanceLevel as number)
+      ? (u.roadsideAssistanceLevel as UpgradesState['roadsideAssistanceLevel'])
+      : 0,
+    inHouseMechanicLevel: [0, 1, 2, 3].includes(u.inHouseMechanicLevel as number)
+      ? (u.inHouseMechanicLevel as UpgradesState['inHouseMechanicLevel'])
+      : 0,
+    mechanicNextPayDay: Number.isFinite(u.mechanicNextPayDay) ? (u.mechanicNextPayDay as number) : 0,
+    // Saves from before the split had one switch for both
+    autoRefuelEnabled:
+      typeof u.autoRefuelEnabled === 'boolean' ? u.autoRefuelEnabled : (u as { mechanicAutomation?: boolean }).mechanicAutomation !== false,
+    autoRefuelSubsidized: u.autoRefuelSubsidized === true,
+    autoRefuelSubsidizedDiesel: u.autoRefuelSubsidizedDiesel === true,
+    autoRefuelOnlyAtNormalPrice: u.autoRefuelOnlyAtNormalPrice === true,
+    autoRepairEnabled:
+      typeof u.autoRepairEnabled === 'boolean' ? u.autoRepairEnabled : (u as { mechanicAutomation?: boolean }).mechanicAutomation !== false,
+    classUpgradeMinRateRatio: Number.isFinite(u.classUpgradeMinRateRatio)
+      ? Math.min(1, Math.max(0.5, Math.round((u.classUpgradeMinRateRatio as number) * 20) / 20))
+      : 0.75,
+    mechanicThreshold: Number.isFinite(u.mechanicThreshold)
+      ? Math.min(90, Math.max(20, Math.round(u.mechanicThreshold as number)))
+      : 50,
+    legalCounselLevel: [0, 1, 2, 3].includes(u.legalCounselLevel as number)
+      ? (u.legalCounselLevel as UpgradesState['legalCounselLevel'])
+      : 0,
+    lawyerLevel: Number.isFinite(u.lawyerLevel) ? Math.min(5, Math.max(0, Math.round(u.lawyerLevel as number))) : 0,
+    activeUtilityDispatches: Array.isArray(u.activeUtilityDispatches)
+      ? u.activeUtilityDispatches.filter(
+          (d) =>
+            d && typeof d.id === 'string' && typeof d.targetVehicleUid === 'string' && Number.isFinite(d.remainingHours)
+        )
+      : [],
+  };
+}
+
+function createInitialState(): GameState {
+  return {
+    cash: INITIAL_CASH_IDR,
+    reputation: 50,
+    totalHoursElapsed: 8, // Start at Day 1, 08:00
+    speed: 1,
+    autoPauseOnEvents: true,
+    eventFrequency: 'normal',
+    marketEvents: [],
+    // Start with a few cars already on the used lot
+    usedListings: Array.from({ length: 5 }, () => createUsedListing(8)),
+    fleet: [],
+    requests: [],
+    loans: [],
+    ledger: [],
+    companyName: '',
+    companyColor: DEFAULT_COMPANY_COLOR,
+    upgrades: { ...DEFAULT_UPGRADES },
+    activityLog: [],
+    vipBookings: [],
+    legalCases: [],
+    hqCityId: null,
+    legalEntity: 'personal',
+    language: 'en',
+    showCarImages: true,
+    autoPayTaxes: true,
+    centralBankRate: CENTRAL_BANK.initialBaseRate,
+    cashLoans: [],
+    depositos: [],
+    reksadanaHoldings: [],
+    financeOfficeLevel: 0,
+    financialManagerAutoInvest: true,
+    financialManagerInvestLimit: FM_DEFAULT_INVEST_LIMIT_IDR,
+    financialManager: null,
+    financialManagerCandidates: [],
+    financialManagerRefreshDay: undefined,
+    financialManagerRerolls: undefined,
+    financialRecoveries: [],
+    ptUpgradedDay: undefined,
+    financeDaily: [],
+    financeCursor: undefined,
+    bankruptcyPromptDismissed: false,
+    tipsEnabled: true,
+    tutorialSeen: false,
+    dismissedTips: [],
+  };
+}
+
+export const useGameStore = create<GameStore>()(
+  persist(
+    (set, get) => ({
+      ...createInitialState(),
+
+      setSpeed: (speed) => set({ speed, fastSpeedPresses: 0 }),
+
+      fastSpeedPresses: 0,
+      pressFastSpeed: () =>
+        set((state) => {
+          if (state.speed !== 4) return { speed: 4, fastSpeedPresses: 1 };
+          // Already on 4x (however it got there), so that selection counts as the first press
+          const presses = Math.max(1, state.fastSpeedPresses) + 1;
+          return presses >= TURBO_PRESSES ? { speed: 12, fastSpeedPresses: 0 } : { fastSpeedPresses: presses };
+        }),
+
+      tick: (hoursStep = 1) => {
+        const state = get();
+        if (state.speed === 0) return;
+        const nextState = advanceSimulationTick(state, hoursStep);
+        set(nextState);
+      },
+
+      buyVehicleCash: (catalogId) => {
+        const state = get();
+        const catalog = getCatalogItem(catalogId);
+        if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
+        const capError = fleetCapError(state);
+        if (capError) return { ok: false, error: capError };
+        if (state.cash < catalog.buyPrice) {
+          return { ok: false, error: 'Insufficient cash for full purchase.' };
+        }
+
+        const currentDay = getCurrentDay(state.totalHoursElapsed);
+        const plateNumber = generatePlateNumber(getCityOrNeutral(state.hqCityId).platePrefix);
+        const newVehicle: OwnedVehicle = {
+          uid: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          catalogId: catalog.id,
+          plateNumber,
+          odometerKm: 0,
+          condition: 100,
+          fuelLevel: 100,
+          status: 'idle',
+          modelYear: catalog.year,
+          purchasedAtHour: state.totalHoursElapsed,
+          ageYearsAtPurchase: 0,
+          paintColor: state.companyColor,
+          registeredCityId: state.hqCityId ?? undefined,
+          ...taxCycleFor(getCurrentDay(state.totalHoursElapsed)),
+        };
+
+        set({
+          cash: state.cash - catalog.buyPrice,
+          fleet: [...state.fleet, newVehicle],
+          ledger: [
+            {
+              id: `led-${currentDay}-${Math.random().toString(36).slice(2, 8)}`,
+              day: currentDay,
+              type: 'expense',
+              category: 'purchase',
+              description: `Cash purchase: ${catalog.brand} ${catalog.model} (${plateNumber})`,
+              amount: catalog.buyPrice,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+
+        return { ok: true };
+      },
+
+      buyVehicleInstallment: (catalogId, bankId, downPaymentPercent, tenorMonths) => {
+        const state = get();
+        const catalog = getCatalogItem(catalogId);
+        if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
+        const capError = fleetCapError(state);
+        if (capError) return { ok: false, error: capError };
+        if (isScandalActive(state.scandalUntilDay, getCurrentDay(state.totalHoursElapsed))) {
+          return { ok: false, error: 'Credit frozen during the Public Scandal: banks will not approve new financing.' };
+        }
+
+        const bank = getBank(bankId);
+        const bankError = checkBankTerms(state, bank, downPaymentPercent, tenorMonths);
+        if (bankError || !bank) return { ok: false, error: bankError ?? 'Choose a bank.' };
+        const rate = getBankRate(bank, state.centralBankRate, false, getBackToBackDiscount(state.legalEntity, state.depositos, bank.id));
+
+        const clampedDp = Math.min(80, Math.max(bank.minDownPaymentPercent, downPaymentPercent));
+        const { downPayment, principal, monthlyInstallment } =
+          calculateMonthlyInstallment(catalog.buyPrice, clampedDp, tenorMonths, rate);
+
+        if (state.cash < downPayment) {
+          return { ok: false, error: 'Insufficient cash for down payment.' };
+        }
+
+        const currentDay = getCurrentDay(state.totalHoursElapsed);
+        const plateNumber = generatePlateNumber(getCityOrNeutral(state.hqCityId).platePrefix);
+        const vehicleUid = `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const loanId = `loan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+        const newVehicle: OwnedVehicle = {
+          uid: vehicleUid,
+          catalogId: catalog.id,
+          plateNumber,
+          odometerKm: 0,
+          condition: 100,
+          fuelLevel: 100,
+          status: 'idle',
+          loanId,
+          modelYear: catalog.year,
+          purchasedAtHour: state.totalHoursElapsed,
+          ageYearsAtPurchase: 0,
+          paintColor: state.companyColor,
+          registeredCityId: state.hqCityId ?? undefined,
+          ...taxCycleFor(getCurrentDay(state.totalHoursElapsed)),
+        };
+
+        const newLoan: VehicleLoan = {
+          id: loanId,
+          vehicleUid,
+          principal,
+          downPayment,
+          annualInterestRate: rate,
+          tenorMonths,
+          monthsRemaining: tenorMonths,
+          monthlyInstallment,
+          nextDueDay: currentDay + DAYS_PER_MONTH,
+          bankId: bank.id,
+          remainingPrincipal: principal,
+        };
+
+        set({
+          cash: state.cash - downPayment,
+          fleet: [...state.fleet, newVehicle],
+          loans: [...state.loans, newLoan],
+          ledger: [
+            {
+              id: `led-${currentDay}-${Math.random().toString(36).slice(2, 8)}`,
+              day: currentDay,
+              type: 'expense',
+              category: 'down_payment',
+              description: `DP (${clampedDp}%) · ${bank.name}: ${catalog.brand} ${catalog.model} (${plateNumber})`,
+              amount: downPayment,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+
+        return { ok: true };
+      },
+
+      spawnTutorialRequest: () => {
+        const state = get();
+        const first = state.fleet[0];
+        const spec = first ? getCatalogItem(first.catalogId) : undefined;
+        if (!spec) return;
+        const hubs = getRouteHubs(state.hqCityId);
+        const request = createCustomRentalRequest({
+          customerName: 'Budi Santoso',
+          category: spec.category,
+          minSeats: Math.min(spec.seats, 4),
+          durationDays: 1,
+          payout: Math.round((spec.baseDailyRate * 1.05) / 5000) * 5000,
+          originName: hubs[1]?.name ?? hubs[0].name,
+          destinationName: hubs[0].name,
+          expiresInHours: 72,
+        });
+        set({ requests: [request, ...state.requests] });
+      },
+      setLanguage: (language) => set({ language }),
+      toggleShowCarImages: () => set((state) => ({ showCarImages: !state.showCarImages })),
+
+      selectInitialHq: (cityId) => {
+        const state = get();
+        const city = getCity(cityId);
+        if (!city) return { ok: false, error: 'Unknown city.' };
+        if (state.hqCityId !== null) return { ok: false, error: 'Your HQ is already set. Use relocation to move it.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          hqCityId: city.id,
+          // Cars you already own keep their place in the garage; their plates just take the city's code (free)
+          fleet: state.fleet.map((v) => ({
+            ...v,
+            plateNumber: retagPlate(v.plateNumber, city.platePrefix),
+            registeredCityId: city.id,
+            ...taxCycleFor(day),
+          })),
+        });
+        return { ok: true };
+      },
+
+      relocateHq: (newCityId, immediateMutasi) => {
+        const state = get();
+        const city = getCity(newCityId);
+        if (!city) return { ok: false, error: 'Unknown city.' };
+        if (city.id === state.hqCityId) return { ok: false, error: 'HQ is already in this city.' };
+        const cost = calculateRelocationCost(state.fleet.length, immediateMutasi);
+        if (state.cash < cost) {
+          return {
+            ok: false,
+            error: immediateMutasi
+              ? 'Not enough cash for the relocation and re-registration.'
+              : 'Not enough cash for the relocation.',
+          };
+        }
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const n = state.fleet.length;
+        set({
+          cash: state.cash - cost,
+          hqCityId: city.id,
+          // Keeping the old plates leaves each car's registered city and plate exactly as they were
+          fleet: immediateMutasi
+            ? state.fleet.map((v) => ({
+                ...v,
+                plateNumber: retagPlate(v.plateNumber, city.platePrefix),
+                registeredCityId: city.id,
+              }))
+            : state.fleet.map((v) => ({ ...v, registeredCityId: v.registeredCityId ?? state.hqCityId ?? undefined })),
+          // Requests and offers were for the old city's customers
+          requests: [],
+          vipBookings: state.vipBookings.filter((b) => b.status === 'accepted'),
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'relocation',
+              description: immediateMutasi
+                ? `HQ relocation to ${city.name}: ${n} car${n === 1 ? '' : 's'} re-plated now (${city.platePrefix})`
+                : `HQ relocation to ${city.name}: old plates kept until their 5-year renewal`,
+              amount: cost,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      upgradeLegalEntity: () => {
+        const state = get();
+        const current = LEGAL_ENTITIES[state.legalEntity];
+        const nextId = current.nextTier;
+        if (!nextId) return { ok: false, error: 'You are already a PT.' };
+        const next = LEGAL_ENTITIES[nextId];
+        if (state.cash < next.upgradeCost) return { ok: false, error: 'Not enough cash to register this entity.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - next.upgradeCost,
+          legalEntity: nextId,
+          ptUpgradedDay: nextId === 'pt' ? day : state.ptUpgradedDay,
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'upgrade',
+              description: `Legal entity: ${current.label} → ${next.label}`,
+              amount: next.upgradeCost,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      mutasiSingleVehicle: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        const city = getCity(state.hqCityId);
+        if (!vehicle || !city) return { ok: false, error: 'Vehicle or HQ not found.' };
+        if (vehicle.status !== 'idle') return { ok: false, error: 'Only an idle car can be re-plated.' };
+        if (!vehicle.registeredCityId || vehicle.registeredCityId === city.id) {
+          return { ok: false, error: 'This car already has your HQ plate.' };
+        }
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const amnesty = getActivePemutihan(day) !== null;
+        const mutasiFee = amnesty ? 0 : MUTASI_FEE_IDR;
+        if (state.cash < mutasiFee) return { ok: false, error: 'Not enough cash for the mutasi fee.' };
+        const spec = getCatalogItem(vehicle.catalogId);
+        const newPlate = retagPlate(vehicle.plateNumber, city.platePrefix);
+        set({
+          cash: state.cash - mutasiFee,
+          fleet: state.fleet.map((v) =>
+            v.uid !== vehicleUid
+              ? v
+              : {
+                  ...v,
+                  plateNumber: newPlate,
+                  registeredCityId: city.id,
+                  ...(amnesty ? { status: 'maintenance' as const, maintenanceRemainingHours: SAMSAT_HOLD_HOURS, maintenanceInHouse: undefined, samsatHold: true } : {}),
+                }
+          ),
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'tax',
+              description: `Plate mutasi to ${city.name}: ${spec ? `${spec.brand} ${spec.model}` : ''} (${vehicle.plateNumber} → ${newPlate})${amnesty ? ' (Tax amnesty: fee waived)' : ''}`,
+              amount: mutasiFee,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      setTipsEnabled: (enabled) => set({ tipsEnabled: enabled }),
+      markTutorialSeen: () => set({ tutorialSeen: true }),
+      dismissTip: (tipId) =>
+        set((state) =>
+          state.dismissedTips.includes(tipId) ? state : { dismissedTips: [...state.dismissedTips, tipId] }
+        ),
+      buyFinanceOfficeUpgrade: () => {
+        const state = get();
+        if (state.legalEntity === 'personal') return { ok: false, error: 'The Finance Office needs a CV or PT.' };
+        const current = state.financeOfficeLevel ?? 0;
+        if (current >= 2) return { ok: false, error: 'Your Finance Office is already at the top level.' };
+        const next = (current + 1) as 1 | 2;
+        const { name, price } = FINANCE_OFFICE_TIERS[next];
+        if (state.cash < price) return { ok: false, error: 'Not enough cash for this upgrade.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - price,
+          financeOfficeLevel: next,
+          ledger: [
+            { id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`, day, type: 'expense', category: 'upgrade', description: `Upgrade: Finance Office level ${next} (${name})`, amount: price } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        get().refreshFinancialManagerCandidates();
+        return { ok: true };
+      },
+
+      setFinancialManagerAutoInvest: (enabled) => set({ financialManagerAutoInvest: enabled }),
+      setFinancialManagerInvestLimit: (limit) => set({ financialManagerInvestLimit: sanitizeInvestLimit(limit) }),
+
+      refreshFinancialManagerCandidates: () => {
+        const state = get();
+        const day = getCurrentDay(state.totalHoursElapsed);
+        if (state.legalEntity === 'personal' || (state.financeOfficeLevel ?? 0) < 1) return;
+        if (!isFmBoardStale(state.financialManagerRefreshDay, day)) return;
+        set({ financialManagerCandidates: createFinancialManagerCandidates(), financialManagerRefreshDay: day });
+      },
+
+      rerollFinancialManagerCandidates: () => {
+        const state = get();
+        if (state.legalEntity === 'personal') return { ok: false, error: 'Financial Managers need a CV or PT.' };
+        if ((state.financeOfficeLevel ?? 0) < 1) return { ok: false, error: 'Set up the Finance & Tax Desk first.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const { month, used, left, cost } = getFmRerollStatus(state.financialManagerRerolls, day);
+        if (left <= 0) return { ok: false, error: `All ${FM_REROLLS_PER_MONTH} rerolls for this month are used.` };
+        if (state.cash < cost) return { ok: false, error: 'Not enough cash to reroll.' };
+        set({
+          cash: state.cash - cost,
+          financialManagerRerolls: { month, used: used + 1 },
+          financialManagerCandidates: createFinancialManagerCandidates(),
+          financialManagerRefreshDay: day,
+          ledger: [
+            { id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`, day, type: 'expense', category: 'payroll', description: 'Recruitment reroll', amount: cost } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      hireFinancialManager: (candidateId) => {
+        const state = get();
+        if (state.legalEntity === 'personal') return { ok: false, error: 'Financial Managers need a CV or PT.' };
+        if ((state.financeOfficeLevel ?? 0) < 1) return { ok: false, error: 'Set up the Finance & Tax Desk first.' };
+        const candidate = (state.financialManagerCandidates ?? []).find((c) => c.id === candidateId);
+        if (!candidate) return { ok: false, error: 'This candidate is no longer available.' };
+        const salary = getFinancialManagerSalary(candidate, state.hqCityId);
+        if (state.cash < salary) return { ok: false, error: 'Not enough cash for the first month of salary.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - salary,
+          financialManager: { ...candidate, hiredDay: day },
+          financialManagerCandidates: (state.financialManagerCandidates ?? []).filter((c) => c.id !== candidateId),
+          ledger: [
+            { id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`, day, type: 'expense', category: 'payroll', description: `Financial Manager salary: ${candidate.name}`, amount: salary } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      fireFinancialManager: () => {
+        if (!get().financialManager) return { ok: false, error: 'No Financial Manager is hired.' };
+        set({ financialManager: null });
+        return { ok: true };
+      },
+
+      resetTips: () => set({ tipsEnabled: true, tutorialSeen: false, dismissedTips: [] }),
+
+      updateCompany: (name, colorId) => {
+        const state = get();
+        const cleanName = name.trim().replace(/\s+/g, ' ');
+        if (cleanName.length < 2 || cleanName.length > 28) {
+          return { ok: false, error: 'Company name must be 2–28 characters.' };
+        }
+        if (getPaintColor(colorId).id !== colorId) return { ok: false, error: 'Unknown colour.' };
+
+        set({
+          companyName: cleanName,
+          companyColor: colorId,
+          // Cars keep the paint they have: pin it, so units without a recorded colour don't follow the new one
+          fleet: state.fleet.map((v) => ({ ...v, paintColor: getVehiclePaintId(v, state.companyColor) })),
+        });
+        return { ok: true };
+      },
+
+      resprayVehicle: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+        if (vehicle.status !== 'idle') return { ok: false, error: 'Only an idle car can be resprayed.' };
+        if (!isOffColor(vehicle, state.companyColor)) return { ok: false, error: 'This car already wears your company colour.' };
+        const catalog = getCatalogItem(vehicle.catalogId);
+        if (!catalog) return { ok: false, error: 'Catalog entry missing.' };
+        const cost = calculateRepaintCost(catalog);
+        if (state.cash < cost) return { ok: false, error: 'Not enough cash for the respray.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - cost,
+          fleet: state.fleet.map((v) =>
+            v.uid === vehicleUid
+              ? {
+                  ...v,
+                  paintColor: state.companyColor,
+                  status: 'maintenance',
+                  maintenanceRemainingHours: RESPRAY_HOURS,
+                  maintenanceInHouse: undefined,
+                  resprayHold: true,
+                }
+              : v
+          ),
+          ledger: [
+            resprayLedgerEntry(cost, state.companyColor, catalog, vehicle.plateNumber, day),
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      buyUsedCash: (listingId, respray = false) => {
+        const state = get();
+        const found = findListing(state.usedListings, listingId);
+        if (!found) return { ok: false, error: 'This car has already been sold.' };
+        const { listing, catalog } = found;
+        const capError = fleetCapError(state);
+        if (capError) return { ok: false, error: capError };
+        const currentDay = getCurrentDay(state.totalHoursElapsed);
+        const paint = resprayOnDelivery(respray, listing, catalog, state.companyColor, currentDay);
+        if (state.cash < listing.price + paint.cost) {
+          return { ok: false, error: paint.cost > 0 ? 'Insufficient cash for this used car plus the respray.' : 'Insufficient cash for this used car.' };
+        }
+        const vehicle = { ...vehicleFromListing(listing, state.totalHoursElapsed, currentDay), ...paint.patch };
+
+        set({
+          cash: state.cash - listing.price - paint.cost,
+          fleet: [...state.fleet, vehicle],
+          usedListings: state.usedListings.filter((l) => l.id !== listingId),
+          ledger: [
+            {
+              id: `led-${currentDay}-${Math.random().toString(36).slice(2, 8)}`,
+              day: currentDay,
+              type: 'expense',
+              category: 'purchase',
+              description: `Used purchase: ${catalog.brand} ${catalog.model} ${listing.modelYear} (${listing.plateNumber}) from ${listing.sellerName}`,
+              amount: listing.price,
+            } satisfies LedgerEntry,
+            ...paint.ledger,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      buyUsedInstallment: (listingId, bankId, downPaymentPercent, tenorMonths, respray = false) => {
+        const state = get();
+        const found = findListing(state.usedListings, listingId);
+        if (!found) return { ok: false, error: 'This car has already been sold.' };
+        const { listing, catalog } = found;
+        const capError = fleetCapError(state);
+        if (capError) return { ok: false, error: capError };
+        if (isScandalActive(state.scandalUntilDay, getCurrentDay(state.totalHoursElapsed))) {
+          return { ok: false, error: 'Credit frozen during the Public Scandal: banks will not approve new financing.' };
+        }
+
+        const bank = getBank(bankId);
+        const bankError = checkBankTerms(state, bank, downPaymentPercent, tenorMonths);
+        if (bankError || !bank) return { ok: false, error: bankError ?? 'Choose a bank.' };
+        const rate = getBankRate(bank, state.centralBankRate, true, getBackToBackDiscount(state.legalEntity, state.depositos, bank.id));
+
+        const clampedDp = Math.min(80, Math.max(bank.minDownPaymentPercent, downPaymentPercent));
+        const { downPayment, principal, monthlyInstallment } = calculateMonthlyInstallment(
+          listing.price,
+          clampedDp,
+          tenorMonths,
+          rate
+        );
+        const currentDay = getCurrentDay(state.totalHoursElapsed);
+        const paint = resprayOnDelivery(respray, listing, catalog, state.companyColor, currentDay);
+        if (state.cash < downPayment + paint.cost) {
+          return { ok: false, error: paint.cost > 0 ? 'Insufficient cash for the down payment plus the respray.' : 'Insufficient cash for down payment.' };
+        }
+
+        const loanId = `loan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const vehicle = {
+          ...vehicleFromListing(listing, state.totalHoursElapsed, currentDay),
+          ...paint.patch,
+          loanId,
+        };
+        const loan: VehicleLoan = {
+          id: loanId,
+          vehicleUid: vehicle.uid,
+          principal,
+          downPayment,
+          annualInterestRate: rate,
+          tenorMonths,
+          monthsRemaining: tenorMonths,
+          monthlyInstallment,
+          nextDueDay: currentDay + DAYS_PER_MONTH,
+          bankId: bank.id,
+          remainingPrincipal: principal,
+        };
+
+        set({
+          cash: state.cash - downPayment - paint.cost,
+          fleet: [...state.fleet, vehicle],
+          loans: [...state.loans, loan],
+          usedListings: state.usedListings.filter((l) => l.id !== listingId),
+          ledger: [
+            {
+              id: `led-${currentDay}-${Math.random().toString(36).slice(2, 8)}`,
+              day: currentDay,
+              type: 'expense',
+              category: 'down_payment',
+              description: `DP (${clampedDp}%) used · ${bank.name}: ${catalog.brand} ${catalog.model} ${listing.modelYear} (${listing.plateNumber})`,
+              amount: downPayment,
+            } satisfies LedgerEntry,
+            ...paint.ledger,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      assignRental: (requestId, vehicleUid) => {
+        const state = get();
+        const request = state.requests.find((r) => r.id === requestId);
+        if (!request) return { ok: false, error: 'Booking request expired.' };
+
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+        if (vehicle.status !== 'idle') {
+          return { ok: false, error: 'Vehicle is not currently idle.' };
+        }
+        if (vehicle.condition < 25) {
+          return { ok: false, error: 'Vehicle condition too low (below 25%). Service first.' };
+        }
+        if (vehicle.fuelLevel < 20) {
+          return { ok: false, error: 'Fuel level too low (below 20%). Refuel first.' };
+        }
+
+        const catalog = getCatalogItem(vehicle.catalogId);
+        if (!catalog) return { ok: false, error: 'Catalog entry missing.' };
+        // A higher class may take the booking at the original rate (a free class upgrade)
+        if (request.isSpecialCharter && isOffColor(vehicle, state.companyColor)) {
+          return { ok: false, error: 'Special Charters only accept cars in your fleet colour. Respray it first.' };
+        }
+        if (!canFulfillRequest(vehicle, request, getLivery(state))) {
+          if (request.powertrainRule && !meetsPowertrainRule(catalog, request.powertrainRule)) {
+            return { ok: false, error: request.powertrainRule === 'ev' ? 'This client only accepts a fully electric car.' : 'This client only accepts a hybrid or electric car.' };
+          }
+          if (request.requiresIceOnly) {
+            if (getPowertrainType(catalog) !== 'ice') return { ok: false, error: 'Petrolhead Charters only accept pure petrol or diesel cars.' };
+            if (catalog.category === 'special' && !catalog.isPerformanceCoupe) return { ok: false, error: 'From the Special class, Petrolhead Charters only accept performance coupes.' };
+            if (request.requiresManual && catalog.transmission !== 'MT') return { ok: false, error: 'This Petrolhead Charter needs a manual gearbox.' };
+          }
+          if (request.isSpecialCharter) {
+            if (request.requiresNewUnit && vehicle.isUsed) return { ok: false, error: 'Special Charter clients only accept units bought new.' };
+            if (catalog.buyPrice < (request.minListPrice ?? 0)) {
+              return { ok: false, error: `Special Charter needs a list price of at least Rp ${(request.minListPrice ?? 0).toLocaleString('id-ID')}.` };
+            }
+            if (vehicle.condition < CHARTER_MIN_CONDITION) return { ok: false, error: `Special Charter needs ${CHARTER_MIN_CONDITION}%+ condition. Service first.` };
+            if (vehicle.fuelLevel < CHARTER_MIN_FUEL) return { ok: false, error: `Special Charter needs ${CHARTER_MIN_FUEL}%+ fuel. Refuel first.` };
+          }
+          if (request.isCharityMission) {
+            return {
+              ok: false,
+              error:
+                request.charityTier === 'remote'
+                  ? 'Remote relief missions need a 4x4 with at least 5 seats.'
+                  : 'Relief missions need a 7-seat MPV, SUV or 4x4.',
+            };
+          }
+          if (request.requires4x4 && catalog.category !== '4x4') {
+            return { ok: false, error: 'This booking is on rugged roads and needs a 4x4.' };
+          }
+          if (catalog.seats < request.minSeats) {
+            return { ok: false, error: `Requires at least ${request.minSeats} seats.` };
+          }
+          if (request.preferredTransmission && catalog.transmission !== request.preferredTransmission) {
+            return { ok: false, error: `Customer wants ${request.preferredTransmission === 'AT' ? 'an automatic' : 'a manual'}.` };
+          }
+          return { ok: false, error: `Needs ${CATEGORY_LABEL[request.requiredCategory]} class or higher.` };
+        }
+
+        // A relief mission pays nothing and costs fuel and logistics up front
+        if (request.isCharityMission) {
+          const cost = getCharityMobilizationCost(catalog, request.charityTier ?? 'regional');
+          if (state.cash < cost) {
+            return { ok: false, error: 'Not enough cash for the mission’s fuel and logistics.' };
+          }
+          const day = getCurrentDay(state.totalHoursElapsed);
+          set({
+            cash: state.cash - cost,
+            fleet: assignVehicleToRequest(state.fleet, request, vehicleUid, state.totalHoursElapsed, getLivery(state)),
+            requests: state.requests.filter((r) => r.id !== requestId),
+            ledger: [
+              {
+                id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+                day,
+                type: 'expense',
+                category: 'fuel',
+                description: `Relief mission mobilization (fuel & logistics): ${catalog.brand} ${catalog.model} (${vehicle.plateNumber})`,
+                amount: cost,
+              } satisfies LedgerEntry,
+              ...state.ledger,
+            ].slice(0, 200),
+          });
+          return { ok: true };
+        }
+
+        set({
+          fleet: assignVehicleToRequest(state.fleet, request, vehicleUid, state.totalHoursElapsed, getLivery(state)),
+          requests: state.requests.filter((r) => r.id !== requestId),
+        });
+
+        return { ok: true };
+      },
+
+      buyAutoDispatchUpgrade: () => {
+        const state = get();
+        const current = state.upgrades.autoDispatchLevel;
+        if (current >= 4) return { ok: false, error: 'Auto-dispatch is already at the highest level.' };
+        const next = (current + 1) as 1 | 2 | 3 | 4;
+        const price = AUTO_DISPATCH_PRICES[next];
+        if (state.cash < price) return { ok: false, error: 'Not enough cash for this upgrade.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const upgrades: UpgradesState = {
+          ...state.upgrades,
+          autoDispatchLevel: next,
+          autoDispatchMode: next,
+          autoDispatchEnabled: true,
+        };
+        set({
+          cash: state.cash - price,
+          upgrades,
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'upgrade',
+              description: `Upgrade: Auto-Dispatch level ${next}`,
+              amount: price,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      buyRoadsideUpgrade: () => {
+        const state = get();
+        const current = state.upgrades.roadsideAssistanceLevel ?? 0;
+        if (current >= 3) return { ok: false, error: 'Roadside assistance is already at the highest level.' };
+        const next = (current + 1) as 1 | 2 | 3;
+        const price = ROADSIDE_TIERS[next].price;
+        if (state.cash < price) return { ok: false, error: 'Not enough cash for this upgrade.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - price,
+          upgrades: { ...state.upgrades, roadsideAssistanceLevel: next },
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'upgrade',
+              description: `Upgrade: In-house roadside assistance level ${next}`,
+              amount: price,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      openDeposito: (bankId, amount, tenorDays) => {
+        const state = get();
+        const bank = getBank(bankId);
+        if (!bank) return { ok: false, error: 'Unknown bank.' };
+        if (!isBankUnlocked(bank, state.reputation)) {
+          return { ok: false, error: `${bank.name} needs ${bank.minReputation}% reputation (yours is ${Math.round(state.reputation)}%).` };
+        }
+        const tier = INVESTMENT_TIERS[state.legalEntity];
+        if (!tier.allowedTenorsDays.includes(tenorDays)) return { ok: false, error: 'This tenor is not available for your company type.' };
+        const principal = Math.round(amount);
+        if (!Number.isFinite(principal) || principal < MIN_INVESTMENT_IDR) return { ok: false, error: 'The minimum is Rp 1.000.000.' };
+        if (state.cash < principal) return { ok: false, error: 'Not enough cash for this Deposito.' };
+        if (getInvestedTotal(state.depositos, state.reksadanaHoldings) + principal > tier.maxTotalInvestedIdr) {
+          return { ok: false, error: 'This goes over your investment limit.' };
+        }
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const position: DepositoPosition = {
+          id: `depo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          bankId: bank.id,
+          principal,
+          annualRate: getDepositoRate(state.legalEntity, state.centralBankRate) + getFmDepositoBonus(state.financialManager),
+          tenorDays,
+          startDay: day,
+          maturityDay: day + tenorDays,
+        };
+        set({ cash: state.cash - principal, depositos: [...(state.depositos ?? []), position] });
+        return { ok: true };
+      },
+
+      breakDepositoEarly: (depositoId) => {
+        const state = get();
+        const position = (state.depositos ?? []).find((d) => d.id === depositoId);
+        if (!position) return { ok: false, error: 'Deposito not found.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const penalty = getDepositoBreakPenalty(position.principal);
+        set({
+          cash: state.cash + position.principal - penalty,
+          depositos: (state.depositos ?? []).filter((d) => d.id !== depositoId),
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'investment',
+              description: `Time deposit broken early · ${getBank(position.bankId)?.name ?? 'bank'}: ${Math.round(DEPOSITO_EARLY_BREAK_PENALTY * 100)}% penalty, interest forfeited`,
+              amount: penalty,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      buyReksadana: (bankId, fundType, amount) => {
+        const state = get();
+        const bank = getBank(bankId);
+        if (!bank) return { ok: false, error: 'Unknown bank.' };
+        if (!isBankUnlocked(bank, state.reputation)) {
+          return { ok: false, error: `${bank.name} needs ${bank.minReputation}% reputation (yours is ${Math.round(state.reputation)}%).` };
+        }
+        const tier = INVESTMENT_TIERS[state.legalEntity];
+        if (fundType === 'fixed_income' && !tier.allowFixedIncomeFund) {
+          return { ok: false, error: 'The Fixed Income Fund needs a CV or PT.' };
+        }
+        const principal = Math.round(amount);
+        if (!Number.isFinite(principal) || principal < MIN_INVESTMENT_IDR) return { ok: false, error: 'The minimum is Rp 1.000.000.' };
+        if (state.cash < principal) return { ok: false, error: 'Not enough cash for this fund.' };
+        if (getInvestedTotal(state.depositos, state.reksadanaHoldings) + principal > tier.maxTotalInvestedIdr) {
+          return { ok: false, error: 'This goes over your investment limit.' };
+        }
+        const holding: ReksadanaHolding = {
+          id: `fund-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          bankId: bank.id,
+          fundType,
+          investedPrincipal: principal,
+          currentValue: principal,
+        };
+        set({ cash: state.cash - principal, reksadanaHoldings: [...(state.reksadanaHoldings ?? []), holding] });
+        return { ok: true };
+      },
+
+      requestRedeemReksadana: (holdingId) => {
+        const state = get();
+        const holding = (state.reksadanaHoldings ?? []).find((h) => h.id === holdingId);
+        if (!holding) return { ok: false, error: 'Fund holding not found.' };
+        if (holding.pendingRedemptionDay !== undefined) return { ok: false, error: 'Redemption is already on its way.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          reksadanaHoldings: (state.reksadanaHoldings ?? []).map((h) => (h.id === holdingId ? { ...h, pendingRedemptionDay: day + 1 } : h)),
+        });
+        return { ok: true };
+      },
+
+      buyLawyerRetainerUpgrade: () => {
+        const state = get();
+        const current = state.upgrades.lawyerLevel ?? 0;
+        if (current >= LAWYER_RETAINER_MAX_LEVEL) return { ok: false, error: 'Corporate Lawyer Retainer is already at the highest level.' };
+        const price = LAWYER_RETAINER_PRICES[current];
+        if (state.cash < price) return { ok: false, error: 'Not enough cash for this upgrade.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - price,
+          upgrades: { ...state.upgrades, lawyerLevel: current + 1 },
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'upgrade',
+              description: `Upgrade: Corporate Lawyer Retainer level ${current + 1}`,
+              amount: price,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      attemptReputationBribe: () => {
+        const state = get();
+        const day = getCurrentDay(state.totalHoursElapsed);
+        if (day - (state.lastBribeDay ?? -999) < BRIBE_COOLDOWN_DAYS) {
+          return { ok: false, error: 'The Backdoor PR deal is on cooldown.' };
+        }
+        const entity = state.legalEntity;
+        const cost = BRIBE_COST[entity];
+        if (state.cash < cost) return { ok: false, error: 'Not enough cash for the bribe.' };
+        const caught = Math.random() < getBribeCaughtChance(state.upgrades.lawyerLevel ?? 0);
+        const mkId = () => `led-${day}-${Math.random().toString(36).slice(2, 8)}`;
+        const entries: LedgerEntry[] = [
+          { id: mkId(), day, type: 'expense', category: 'legal', description: 'Backdoor PR / consulting fee', amount: cost },
+        ];
+        let cash = state.cash - cost;
+        let reputation = state.reputation;
+        let scandalUntilDay = state.scandalUntilDay;
+        if (caught) {
+          const fine = BRIBE_FINE[entity];
+          cash -= fine;
+          reputation = Math.max(0, reputation - BRIBE_REPUTATION_SWING);
+          scandalUntilDay = day + SCANDAL_DAYS;
+          entries.unshift({ id: mkId(), day, type: 'expense', category: 'fine', description: 'Regulatory fine: bribe exposed', amount: fine });
+        } else {
+          reputation = Math.min(100, reputation + BRIBE_REPUTATION_SWING);
+        }
+        set({
+          cash,
+          reputation,
+          scandalUntilDay,
+          lastBribeDay: day,
+          ledger: [...entries, ...state.ledger].slice(0, 200),
+        });
+        return { ok: true, caught };
+      },
+
+      buyLegalCounselUpgrade: () => {
+        const state = get();
+        const current = state.upgrades.legalCounselLevel ?? 0;
+        if (current >= 3) return { ok: false, error: 'Legal Counsel is already at the highest level.' };
+        const next = (current + 1) as 1 | 2 | 3;
+        const price = LEGAL_TIERS[next].price;
+        if (state.cash < price) return { ok: false, error: 'Not enough cash for this upgrade.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - price,
+          upgrades: { ...state.upgrades, legalCounselLevel: next },
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'upgrade',
+              description: `Upgrade: Legal Counsel level ${next}`,
+              amount: price,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      acceptVipBooking: (bookingId) => {
+        const state = get();
+        const booking = state.vipBookings.find((b) => b.id === bookingId);
+        if (!booking) return { ok: false, error: 'This offer is no longer available.' };
+        if (booking.status !== 'announced') return { ok: false, error: 'You already accepted this job.' };
+        if (state.reputation < VIP_MIN_REPUTATION) {
+          return { ok: false, error: `VIP jobs need ${VIP_MIN_REPUTATION}% reputation or more.` };
+        }
+        set({
+          vipBookings: state.vipBookings.map((b) => (b.id === bookingId ? { ...b, status: 'accepted' as const } : b)),
+        });
+        return { ok: true };
+      },
+
+      declineVipBooking: (bookingId) =>
+        set((state) => ({
+          vipBookings: state.vipBookings.filter((b) => !(b.id === bookingId && b.status === 'announced')),
+        })),
+
+      dispatchVipBooking: (bookingId, vehicleUid) => {
+        const state = get();
+        const booking = state.vipBookings.find((b) => b.id === bookingId);
+        if (!booking || booking.status !== 'accepted') return { ok: false, error: 'Accept the job first.' };
+        const now = state.totalHoursElapsed;
+        if (now < booking.pickupHour - VIP_DISPATCH_OPENS_HOURS_BEFORE) {
+          return { ok: false, error: 'It is too early to send the car.' };
+        }
+        if (now > booking.pickupHour + VIP_NO_SHOW_GRACE_HOURS) return { ok: false, error: 'The pickup time has passed.' };
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+        if (isOffColor(vehicle, state.companyColor)) {
+          return { ok: false, error: 'VIP clients only accept cars in your fleet colour. Respray it first.' };
+        }
+        const livery = getLivery(state);
+        const substitute = !ownsQualifiedVipCar(state.fleet, booking);
+        if (substitute) {
+          if (!canSubstituteVip(vehicle, booking, livery)) {
+            return { ok: false, error: 'This car cannot stand in: it must be idle, not an LCGC, with enough seats, condition and fuel.' };
+          }
+        } else if (!canServeVip(vehicle, booking, livery)) {
+          return {
+            ok: false,
+            error: booking.powertrainRule
+              ? booking.powertrainRule === 'ev'
+                ? 'This car does not qualify: the client wants a new, fully electric flagship Special car, in 90%+ condition with 90%+ charge.'
+                : 'This car does not qualify: the client wants a new hybrid or electric flagship Special car, in 90%+ condition with 90%+ fuel.'
+              : 'This car does not qualify: it must be a new flagship Special car, in 90%+ condition with 90%+ fuel.',
+          };
+        }
+        const rental = createVipRental(booking, now, substitute);
+        set({
+          fleet: state.fleet.map((v) =>
+            v.uid === vehicleUid ? { ...v, status: 'rented' as const, activeRental: rental } : v
+          ),
+          vipBookings: state.vipBookings.filter((b) => b.id !== bookingId),
+        });
+        return { ok: true };
+      },
+
+      resolveLegalCase: (caseId, choice) => {
+        const res = resolveLegalCaseEngine(get(), caseId, choice);
+        if (!res.ok) return { ok: false, error: res.error };
+        set({
+          cash: res.state.cash,
+          reputation: res.state.reputation,
+          legalCases: res.state.legalCases,
+          ledger: res.state.ledger,
+          activityLog: res.state.activityLog,
+        });
+        return { ok: true, won: res.won };
+      },
+
+      buyMechanicUpgrade: () => {
+        const state = get();
+        const current = state.upgrades.inHouseMechanicLevel ?? 0;
+        if (current >= MECHANIC_MAX_LEVEL) return { ok: false, error: 'Your workshop is already at the top level.' };
+        const next = (current + 1) as 1 | 2 | 3;
+        const price = MECHANIC_TIERS[next].setupCost;
+        if (state.cash < price) return { ok: false, error: 'Not enough cash for this upgrade.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - price,
+          upgrades: {
+            ...state.upgrades,
+            inHouseMechanicLevel: next,
+            // The first salary is due 30 days after hiring; a promotion keeps the existing schedule
+            mechanicNextPayDay: current === 0 ? day + DAYS_PER_MONTH : state.upgrades.mechanicNextPayDay,
+            autoRefuelEnabled: current === 0 ? true : state.upgrades.autoRefuelEnabled,
+            autoRepairEnabled: current === 0 ? true : state.upgrades.autoRepairEnabled,
+          },
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'upgrade',
+              description: `Upgrade: In-house mechanic level ${next} (${MECHANIC_TIERS[next].name})`,
+              amount: price,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      setMechanicThreshold: (percent) =>
+        set((state) =>
+          state.upgrades.inHouseMechanicLevel >= 2 && Number.isFinite(percent)
+            ? {
+                upgrades: {
+                  ...state.upgrades,
+                  mechanicThreshold: Math.min(90, Math.max(20, Math.round(percent / 5) * 5)),
+                },
+              }
+            : state
+        ),
+
+      setAutoRefuelEnabled: (enabled) =>
+        set((state) => ({ upgrades: { ...state.upgrades, autoRefuelEnabled: enabled } })),
+
+      setAutoRefuelSubsidized: (enabled) =>
+        set((state) => ({ upgrades: { ...state.upgrades, autoRefuelSubsidized: enabled } })),
+
+      setAutoRefuelOnlyAtNormalPrice: (enabled) =>
+        set((state) => ({ upgrades: { ...state.upgrades, autoRefuelOnlyAtNormalPrice: enabled } })),
+
+      setAutoRefuelSubsidizedDiesel: (enabled) =>
+        set((state) => ({ upgrades: { ...state.upgrades, autoRefuelSubsidizedDiesel: enabled } })),
+
+      setAutoRepairEnabled: (enabled) =>
+        set((state) => ({ upgrades: { ...state.upgrades, autoRepairEnabled: enabled } })),
+
+      setClassUpgradeMinRateRatio: (ratio) =>
+        set((state) =>
+          Number.isFinite(ratio)
+            ? { upgrades: { ...state.upgrades, classUpgradeMinRateRatio: Math.min(1, Math.max(0.5, Math.round(ratio * 20) / 20)) } }
+            : state
+        ),
+
+      setAutoDispatchEnabled: (enabled) =>
+        set((state) => ({ upgrades: { ...state.upgrades, autoDispatchEnabled: enabled } })),
+
+      setAutoDispatchMode: (mode) =>
+        set((state) =>
+          mode <= state.upgrades.autoDispatchLevel
+            ? { upgrades: { ...state.upgrades, autoDispatchMode: mode } }
+            : state
+        ),
+
+      setAllowAutoClassUpgrade: (allow) =>
+        set((state) => ({ upgrades: { ...state.upgrades, allowAutoClassUpgrade: allow } })),
+
+      rejectAutoDispatch: (requestId) =>
+        set((state) => ({
+          requests: state.requests.map((r) =>
+            r.id === requestId ? { ...r, autoDispatch: undefined, autoDispatchRejected: true } : r
+          ),
+        })),
+
+      dismissRequest: (requestId) =>
+        set((state) => ({
+          requests: state.requests.filter((r) => r.id !== requestId),
+        })),
+
+      startOverhaul: (vehicleUid, tier) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+        if (vehicle.status !== 'idle') return { ok: false, error: 'Only idle vehicles can enter service.' };
+        if (!canOverhaul(vehicle)) return { ok: false, error: 'This car does not need an overhaul yet.' };
+        if (tier === 'full' && !canFullOverhaul(vehicle)) return { ok: false, error: 'This chassis has already had both full overhauls.' };
+        const catalog = getCatalogItem(vehicle.catalogId);
+        if (!catalog) return { ok: false, error: 'Catalog entry missing.' };
+        const quote = getOverhaulQuote(vehicle, catalog, tier, state.upgrades.inHouseMechanicLevel, getServiceCostMultiplier(state.hqCityId, state.legalEntity));
+        if (state.cash < quote.cost) return { ok: false, error: 'Insufficient cash for maintenance.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - quote.cost,
+          fleet: state.fleet.map((v) =>
+            v.uid === vehicleUid
+              ? { ...v, status: 'maintenance', maintenanceRemainingHours: quote.hours, maintenanceInHouse: undefined, overhaulPending: tier }
+              : v
+          ),
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'maintenance',
+              description: `${tier === 'half' ? 'Half' : 'Full'} overhaul: ${catalog.brand} ${catalog.model} (${vehicle.plateNumber})`,
+              amount: quote.cost,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      startRestoration: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+        if (vehicle.status !== 'idle') return { ok: false, error: 'Only idle vehicles can enter service.' };
+        if (!canRestore(vehicle)) return { ok: false, error: 'Only a used car that had a full overhaul can be restored.' };
+        const catalog = getCatalogItem(vehicle.catalogId);
+        if (!catalog) return { ok: false, error: 'Catalog entry missing.' };
+        const cost = getRestorationCost(catalog, vehicle.ageYearsAtPurchase, getServiceCostMultiplier(state.hqCityId, state.legalEntity));
+        if (state.cash < cost) return { ok: false, error: 'Insufficient cash for the restoration.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - cost,
+          fleet: state.fleet.map((v) =>
+            v.uid === vehicleUid
+              ? { ...v, status: 'maintenance', maintenanceRemainingHours: RESTORATION_HOURS, maintenanceInHouse: undefined, restorationPending: true, paintColor: state.companyColor }
+              : v
+          ),
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'maintenance',
+              description: `Restoration: ${catalog.brand} ${catalog.model} (${vehicle.plateNumber})`,
+              amount: cost,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      startMaintenance: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+        if (vehicle.status !== 'idle') {
+          return { ok: false, error: 'Only idle vehicles can enter service.' };
+        }
+        if (vehicle.condition >= 98) {
+          return { ok: false, error: 'Vehicle is already in optimal condition.' };
+        }
+
+        const catalog = getCatalogItem(vehicle.catalogId);
+        if (!catalog) return { ok: false, error: 'Catalog entry missing.' };
+
+        // A free in-house bay is cheaper and faster; otherwise the external workshop does it
+        const quote = getServiceQuote(
+          vehicle,
+          catalog,
+          state.upgrades,
+          state.fleet,
+          getServiceCostMultiplier(state.hqCityId, state.legalEntity)
+        );
+        const cost = quote.cost;
+        if (state.cash < cost) {
+          return { ok: false, error: 'Insufficient cash for maintenance.' };
+        }
+
+        const currentDay = getCurrentDay(state.totalHoursElapsed);
+        const repairHours = quote.hours;
+
+        set({
+          cash: state.cash - cost,
+          fleet: state.fleet.map((v) =>
+            v.uid === vehicleUid
+              ? {
+                  ...v,
+                  status: 'maintenance',
+                  maintenanceRemainingHours: repairHours,
+                  maintenanceInHouse: quote.inHouse || undefined,
+                }
+              : v
+          ),
+          ledger: [
+            {
+              id: `led-${currentDay}-${Math.random().toString(36).slice(2, 8)}`,
+              day: currentDay,
+              type: 'expense',
+              category: 'maintenance',
+              description: `${quote.overhaul ? (quote.inHouse ? 'In-house engine overhaul' : 'Engine overhaul') : quote.inHouse ? 'In-house service' : 'Service'}: ${catalog.brand} ${catalog.model} (${vehicle.plateNumber})`,
+              amount: cost,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+
+        return { ok: true };
+      },
+
+      refuelVehicle: (vehicleUid, subsidized = false) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+        if (vehicle.status !== 'idle') {
+          return { ok: false, error: 'Only idle vehicles can be refueled.' };
+        }
+        if (vehicle.fuelLevel >= 99) {
+          return { ok: false, error: 'Fuel tank is already full.' };
+        }
+
+        const catalog = getCatalogItem(vehicle.catalogId);
+        if (!catalog) return { ok: false, error: 'Catalog entry missing.' };
+
+        const quote = calculateRefuelQuote(vehicle, catalog, getFuelPrices(state.marketEvents), subsidized)!;
+        const cost = quote.cost;
+        if (state.cash < cost) {
+          return {
+            ok: false,
+            error: quote.unit === 'kWh' ? 'Insufficient cash for charging.' : 'Insufficient cash for fuel.',
+          };
+        }
+        const amountText = `${quote.amount.toLocaleString('id-ID')} ${quote.unit}`;
+        const priceText = `Rp ${quote.pricePerUnit.toLocaleString('id-ID')}/${quote.unit}`;
+
+        const currentDay = getCurrentDay(state.totalHoursElapsed);
+
+        set({
+          cash: state.cash - cost,
+          fleet: state.fleet.map((v) =>
+            v.uid === vehicleUid
+              ? { ...v, fuelLevel: 100, subsidizedShare: blendSubsidizedShare(v, quote.subsidized), fuelGrade: undefined }
+              : v
+          ),
+          ledger: [
+            {
+              id: `led-${currentDay}-${Math.random().toString(36).slice(2, 8)}`,
+              day: currentDay,
+              type: 'expense',
+              category: 'fuel',
+              description: `${quote.unit === 'kWh' ? 'Charge' : 'Refuel'} ${amountText} ${quote.productName} @ ${priceText}: ${catalog.brand} ${catalog.model} (${vehicle.plateNumber})`,
+              amount: cost,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+
+        return { ok: true };
+      },
+
+      refuelAllIdle: (subsidized = { petrol: false, diesel: false }) => {
+        const state = get();
+        const plan = planBulkRefuel(state.fleet, getFuelPrices(state.marketEvents), state.cash, subsidized);
+        if (plan.items.length === 0) {
+          return { ok: false, error: plan.skipped > 0 ? 'Not enough cash to refuel any car.' : 'Every idle car already has a full tank.' };
+        }
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const filled = new Map(plan.items.map((i) => [i.vehicle.uid, blendSubsidizedShare(i.vehicle, i.quote.subsidized)] as const));
+        const amounts = [
+          plan.litres > 0 ? `${Math.round(plan.litres).toLocaleString('id-ID')} L` : '',
+          plan.kwh > 0 ? `${Math.round(plan.kwh).toLocaleString('id-ID')} kWh` : '',
+        ].filter(Boolean);
+        set({
+          cash: state.cash - plan.total,
+          fleet: state.fleet.map((v) =>
+            filled.has(v.uid) ? { ...v, fuelLevel: 100, subsidizedShare: filled.get(v.uid), fuelGrade: undefined } : v
+          ),
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'fuel',
+              description: `Bulk refuel: ${plan.items.length} car${plan.items.length === 1 ? '' : 's'} (${amounts.join(' + ')})`,
+              amount: plan.total,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true, count: plan.items.length, total: plan.total, skipped: plan.skipped };
+      },
+
+      serviceAllBelow: (belowPercent) => {
+        const state = get();
+        const plan = planBulkService(
+          state.fleet,
+          belowPercent,
+          state.upgrades,
+          getServiceCostMultiplier(state.hqCityId, state.legalEntity),
+          state.cash
+        );
+        if (plan.items.length === 0) {
+          return { ok: false, error: plan.skipped > 0 ? 'Not enough cash to service any car.' : 'No idle car is below that condition.' };
+        }
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const byUid = new Map(plan.items.map((i) => [i.vehicle.uid, i.quote]));
+        set({
+          cash: state.cash - plan.total,
+          fleet: state.fleet.map((v) => {
+            const q = byUid.get(v.uid);
+            return q
+              ? { ...v, status: 'maintenance' as const, maintenanceRemainingHours: q.hours, maintenanceInHouse: q.inHouse || undefined }
+              : v;
+          }),
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'maintenance',
+              description: `Bulk service: ${plan.items.length} car${plan.items.length === 1 ? '' : 's'} (${plan.inHouse} in-house, ${plan.external} workshop)`,
+              amount: plan.total,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true, count: plan.items.length, total: plan.total, skipped: plan.skipped };
+      },
+
+      payVehicleTax: (vehicleUid) => {
+        const state = get();
+        const index = state.fleet.findIndex((v) => v.uid === vehicleUid);
+        if (index < 0) return { ok: false, error: 'Vehicle not found.' };
+        if (!state.hqCityId) return { ok: false, error: 'Choose your HQ city first.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        if (state.fleet[index].taxOverdueSinceDay !== undefined && getActivePemutihan(day) !== null && state.fleet[index].status !== 'idle') {
+          return { ok: false, error: 'Only an idle car can go through the tax amnesty at Samsat.' };
+        }
+        const settled = settleVehicleTax(state.fleet[index], index, state.hqCityId, state.legalEntity, day, state.hasCsrTaxCredit === true);
+        if (!settled) return { ok: false, error: 'No tax is due on this car right now.' };
+        if (state.cash < settled.cost) return { ok: false, error: 'Not enough cash to pay this tax.' };
+        set({
+          cash: state.cash - settled.cost,
+          hasCsrTaxCredit: settled.creditUsed ? false : state.hasCsrTaxCredit,
+          fleet: state.fleet.map((v, i) => (i === index ? settled.vehicle : v)),
+          ledger: [...settled.entries, ...state.ledger].slice(0, 200),
+        });
+        return { ok: true, total: settled.cost };
+      },
+
+      setAutoPayTaxes: (enabled) => set({ autoPayTaxes: enabled }),
+      toggleVehicleReserve: (vehicleUid) =>
+        set((state) => ({
+          fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, reservedForManual: !v.reservedForManual } : v)),
+        })),
+
+      clearVehicleAlert: (vehicleUid) =>
+        set((state) => ({
+          fleet: state.fleet.map((v) =>
+            v.uid === vehicleUid && v.activeRental
+              ? {
+                  ...v,
+                  activeRental: { ...v.activeRental, alertMessage: undefined, policeAlert: undefined },
+                }
+              : v
+          ),
+        })),
+
+      setAutoPauseOnEvents: (enabled) => set({ autoPauseOnEvents: enabled }),
+
+      setEventFrequency: (frequency) =>
+        set((state) => ({
+          eventFrequency: frequency,
+          marketEvents: frequency === 'off' ? [] : state.marketEvents,
+        })),
+
+      resolveTripEvent: (vehicleUid, optionId) => {
+        const res = resolveTripEvent(get(), vehicleUid, optionId);
+        if (!res.ok) return { ok: false, error: res.error };
+        set(res.state);
+        return { ok: true };
+      },
+
+      getSaleQuote: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return null;
+        const resaleValue = calculateResaleValue(vehicle, undefined, state.totalHoursElapsed);
+        const loan = state.loans.find(
+          (l) => l.id === vehicle.loanId || l.vehicleUid === vehicle.uid
+        );
+        const loanPayoff = loan ? calculateLoanPayoff(loan) : 0;
+        return { resaleValue, loanPayoff, netProceeds: resaleValue - loanPayoff };
+      },
+
+      sellVehicle: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+        if (vehicle.status !== 'idle') {
+          return { ok: false, error: 'Only idle vehicles in the garage can be sold.' };
+        }
+        const catalog = getCatalogItem(vehicle.catalogId);
+        if (!catalog) return { ok: false, error: 'Catalog entry missing.' };
+
+        const quote = get().getSaleQuote(vehicleUid)!;
+        if (state.cash + quote.netProceeds < 0) {
+          return { ok: false, error: 'Insufficient cash to cover the remaining loan balance.' };
+        }
+
+        const currentDay = getCurrentDay(state.totalHoursElapsed);
+        const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const entries: LedgerEntry[] = [
+          {
+            id: `led-sale-${stamp}`,
+            day: currentDay,
+            type: 'income',
+            category: 'vehicle_sale',
+            description: `Sold: ${catalog.brand} ${catalog.model} (${vehicle.plateNumber}) · ${Math.round(vehicle.odometerKm).toLocaleString('id-ID')} km · ${Math.round(vehicle.condition)}% cond`,
+            amount: quote.resaleValue,
+          },
+        ];
+        if (quote.loanPayoff > 0) {
+          entries.unshift({
+            id: `led-payoff-${stamp}`,
+            day: currentDay,
+            type: 'expense',
+            category: 'loan_settlement',
+            description: `Loan settled early on sale: ${catalog.brand} ${catalog.model} (${vehicle.plateNumber})`,
+            amount: quote.loanPayoff,
+          });
+        }
+
+        set({
+          cash: state.cash + quote.netProceeds,
+          fleet: state.fleet.filter((v) => v.uid !== vehicleUid),
+          loans: state.loans.filter(
+            (l) => l.id !== vehicle.loanId && l.vehicleUid !== vehicle.uid
+          ),
+          ledger: [...entries, ...state.ledger].slice(0, 200),
+        });
+
+        return { ok: true, netProceeds: quote.netProceeds };
+      },
+
+      cheatAddCash: (amount) => {
+        if (!Number.isFinite(amount)) return;
+        set((state) => ({ cash: Math.round(state.cash + amount) }));
+      },
+
+      cheatSetReputation: (value) => {
+        if (!Number.isFinite(value)) return;
+        set({ reputation: Math.min(100, Math.max(0, Math.round(value))) });
+      },
+
+      cheatAdvanceTime: (hours) => {
+        if (!Number.isFinite(hours) || hours <= 0) return;
+        const speedBefore = get().speed;
+        let state: GameState = get();
+        const steps = Math.ceil(Math.min(hours, 60 * 24) / TICK_HOURS);
+        for (let i = 0; i < steps; i++) state = advanceSimulationTick(state, TICK_HOURS);
+        // Auto-pause on trip events must not leave the clock stuck after a jump
+        set({ ...state, speed: speedBefore });
+      },
+
+      cheatSpawnRequests: (count) => {
+        const state = get();
+        const fresh = Array.from({ length: Math.min(20, Math.max(1, Math.round(count))) }, () =>
+          createRentalRequest(state.fleet, state.reputation, 1, state.hqCityId, false, state.requests)
+        );
+        set({ requests: [...fresh, ...state.requests] });
+      },
+
+      cheatAddCustomRequest: (spec) => {
+        set((state) => ({ requests: [createCustomRentalRequest(spec), ...state.requests] }));
+      },
+
+      cheatClearRequests: () => set({ requests: [] }),
+
+      cheatGiveVehicle: (catalogId, condition = 100) => {
+        const catalog = getCatalogItem(catalogId);
+        if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
+        const state = get();
+        const vehicle: OwnedVehicle = {
+          uid: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          catalogId: catalog.id,
+          plateNumber: generatePlateNumber(getCityOrNeutral(state.hqCityId).platePrefix),
+          odometerKm: 0,
+          condition: Math.min(100, Math.max(1, Math.round(condition))),
+          fuelLevel: 100,
+          status: 'idle',
+          modelYear: catalog.year,
+          purchasedAtHour: state.totalHoursElapsed,
+          ageYearsAtPurchase: 0,
+          paintColor: state.companyColor,
+          registeredCityId: state.hqCityId ?? undefined,
+          ...taxCycleFor(getCurrentDay(state.totalHoursElapsed)),
+        };
+        set({ fleet: [...state.fleet, vehicle] });
+        return { ok: true };
+      },
+
+      cheatRepairIdleFleet: () => {
+        set((state) => ({
+          fleet: state.fleet.map((v) =>
+            v.status === 'idle' ? { ...v, condition: 100, fuelLevel: 100 } : v
+          ),
+        }));
+      },
+
+      cheatClearLoans: () => {
+        // Loans are forgiven outright: no cash changes hands and no ledger entry is written
+        set({ loans: [] });
+      },
+
+      cheatStartMarketEvent: (kind) => {
+        const state = get();
+        const event = createMarketEvent(kind, state.totalHoursElapsed);
+        set({ marketEvents: [...state.marketEvents.filter((e) => e.kind !== kind), event] });
+      },
+
+      cheatClearMarketEvents: () => set({ marketEvents: [] }),
+
+      cheatSpawnCharityMission: (tier = 'regional') => {
+        const state = get();
+        if (state.requests.some((r) => r.isCharityMission) || state.fleet.some((v) => v.activeRental?.isCharityMission)) {
+          return { ok: false, error: 'A relief mission is already open or running.' };
+        }
+        set({
+          requests: [createCharityRequest(state.totalHoursElapsed, state.hqCityId, tier, undefined, state.reputation >= CHARITY_VOLUNTEER_MIN_REPUTATION ? 'viral_csr' : 'reputation'), ...state.requests],
+          lastCharityEventDay: getCurrentDay(state.totalHoursElapsed),
+        });
+        return { ok: true };
+      },
+
+      cheatResetCharityCooldown: () => set({ lastCharityEventDay: undefined }),
+
+      cheatSpawnSpecialCharter: (flavour) => {
+        const state = get();
+        set({ requests: [createSpecialCharterRequest(state.fleet, state.reputation, 1, state.hqCityId, state.totalHoursElapsed, flavour), ...state.requests] });
+      },
+
+      cheatTriggerAudit: () => {
+        const state = get();
+        const manager = state.financialManager;
+        if (!manager) return { ok: false, error: 'Hire a Financial Manager first.' };
+        if (manager.auditFlaggedDay !== undefined) return { ok: false, error: `${manager.name} is already flagged.` };
+        set({ financialManager: { ...manager, auditFlaggedDay: getCurrentDay(state.totalHoursElapsed) } });
+        return { ok: true };
+      },
+
+      cheatTriggerEmbezzlement: () => {
+        const state = get();
+        const manager = state.financialManager;
+        if (!manager) return { ok: false, error: 'Hire a Financial Manager first.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        // Run the real daily round with an expired audit window, so the cheat can never drift from the game rules
+        const round = advanceFinancialManager({
+          manager: { ...manager, auditFlaggedDay: day - FM_AUDIT_WINDOW_DAYS },
+          officeLevel: state.financeOfficeLevel ?? 0,
+          autoInvest: state.financialManagerAutoInvest !== false,
+          investLimit: sanitizeInvestLimit(state.financialManagerInvestLimit),
+          recoveries: state.financialRecoveries ?? [],
+          cash: state.cash,
+          depositos: state.depositos ?? [],
+          holdings: state.reksadanaHoldings ?? [],
+          loans: state.loans,
+          cashLoans: state.cashLoans,
+          fleet: state.fleet,
+          entity: state.legalEntity,
+          hqCityId: state.hqCityId,
+          reputation: state.reputation,
+          centralRate: state.centralBankRate,
+          financeDaily: state.financeDaily ?? [],
+          ptUpgradedDay: state.ptUpgradedDay,
+          upgrades: state.upgrades,
+          prevDay: day,
+          currentDay: day,
+        });
+        if (round.manager) return { ok: false, error: 'The Finance Office is not active, so nothing was taken.' };
+        const stolen = round.ledger.find((e) => e.category === 'embezzlement')?.amount ?? 0;
+        const recovering = round.recoveries.find((r) => r.id === `rec-${day}-${manager.id}`)?.amount ?? 0;
+        set({
+          financialManager: null,
+          financialRecoveries: round.recoveries,
+          cash: round.cash,
+          depositos: round.depositos,
+          reksadanaHoldings: round.holdings,
+          ledger: [...round.ledger, ...state.ledger].slice(0, 200),
+        });
+        return { ok: true, stolen, recovering };
+      },
+
+      cheatSpawnVipOffer: () => {
+        const state = get();
+        set({ vipBookings: [...state.vipBookings, createRandomVipBooking(state.totalHoursElapsed, state.hqCityId)] });
+      },
+
+      cheatRefreshUsedLot: () => {
+        const now = get().totalHoursElapsed;
+        set({ usedListings: Array.from({ length: 9 }, () => createUsedListing(now, get().hqCityId)) });
+      },
+
+      exportSaveJson: () => {
+        const {
+          cash,
+          reputation,
+          totalHoursElapsed,
+          speed,
+          autoPauseOnEvents,
+          eventFrequency,
+          marketEvents,
+          usedListings,
+          fleet,
+          requests,
+          loans,
+          ledger,
+          companyName,
+          companyColor,
+          upgrades,
+          activityLog,
+          vipBookings,
+          legalCases,
+          hqCityId,
+          legalEntity,
+          language,
+          showCarImages,
+          lastCharityEventDay,
+          viralBoostUntilDay,
+          lastBribeDay,
+          scandalUntilDay,
+          hasCsrTaxCredit,
+          autoPayTaxes,
+          centralBankRate,
+          cashLoans,
+          depositos,
+          financeOfficeLevel,
+          financialManagerAutoInvest,
+          financialManagerInvestLimit,
+          financialManager,
+          financialManagerCandidates,
+          financialManagerRefreshDay,
+          financialManagerRerolls,
+          financialRecoveries,
+          reksadanaHoldings,
+          ptUpgradedDay,
+          financeDaily,
+          financeCursor,
+          bankruptcyPromptDismissed,
+          tipsEnabled,
+          tutorialSeen,
+          dismissedTips,
+        } = get();
+        return JSON.stringify(
+          {
+            cash,
+            reputation,
+            totalHoursElapsed,
+            speed,
+            autoPauseOnEvents,
+            eventFrequency,
+            marketEvents,
+            usedListings,
+            fleet,
+            requests,
+            loans,
+            ledger,
+            companyName,
+            companyColor,
+            upgrades,
+            activityLog,
+            vipBookings,
+            legalCases,
+            hqCityId,
+            legalEntity,
+            language,
+            showCarImages,
+            lastCharityEventDay,
+            viralBoostUntilDay,
+            lastBribeDay,
+            scandalUntilDay,
+            hasCsrTaxCredit,
+            autoPayTaxes,
+            centralBankRate,
+            cashLoans,
+            depositos,
+            financeOfficeLevel,
+            financialManagerAutoInvest,
+            financialManagerInvestLimit,
+            financialManager,
+            financialManagerCandidates,
+            financialManagerRefreshDay,
+            financialManagerRerolls,
+            financialRecoveries,
+            reksadanaHoldings,
+            ptUpgradedDay,
+            financeDaily,
+            financeCursor,
+            bankruptcyPromptDismissed,
+            tipsEnabled,
+            tutorialSeen,
+            dismissedTips,
+          },
+          null,
+          2
+        );
+      },
+
+      importSaveJson: (rawJson) => {
+        try {
+          const parsed = JSON.parse(rawJson) as Partial<GameState>;
+          if (
+            typeof parsed.cash !== 'number' ||
+            typeof parsed.totalHoursElapsed !== 'number' ||
+            !Array.isArray(parsed.fleet)
+          ) {
+            return { ok: false, error: 'Invalid save file structure.' };
+          }
+          set({
+            cash: parsed.cash,
+            reputation: typeof parsed.reputation === 'number' ? parsed.reputation : 50,
+            totalHoursElapsed: parsed.totalHoursElapsed,
+            speed: VALID_SPEEDS.includes(parsed.speed as GameSpeed) ? (parsed.speed as GameSpeed) : 0,
+            autoPauseOnEvents:
+              typeof parsed.autoPauseOnEvents === 'boolean' ? parsed.autoPauseOnEvents : true,
+            eventFrequency: VALID_FREQUENCIES.includes(parsed.eventFrequency as EventFrequency)
+              ? (parsed.eventFrequency as EventFrequency)
+              : 'normal',
+            marketEvents: Array.isArray(parsed.marketEvents) ? parsed.marketEvents : [],
+            usedListings: Array.isArray(parsed.usedListings) ? parsed.usedListings : [],
+            fleet: parsed.fleet.map(migrateOverhaulFields),
+            requests: Array.isArray(parsed.requests) ? migrateRequests(parsed.requests) : [],
+            loans: Array.isArray(parsed.loans) ? parsed.loans : [],
+            ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+            companyName: typeof parsed.companyName === 'string' ? parsed.companyName : '',
+            companyColor:
+              typeof parsed.companyColor === 'string' && getPaintColor(parsed.companyColor).id === parsed.companyColor
+                ? parsed.companyColor
+                : DEFAULT_COMPANY_COLOR,
+            upgrades: sanitizeUpgrades(parsed.upgrades),
+            activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog.slice(0, 20) : [],
+            vipBookings: Array.isArray(parsed.vipBookings) ? parsed.vipBookings : [],
+            legalCases: Array.isArray(parsed.legalCases) ? parsed.legalCases : [],
+            hqCityId: typeof parsed.hqCityId === 'string' && getCity(parsed.hqCityId) ? parsed.hqCityId : null,
+            legalEntity: sanitizeLegalEntity(parsed.legalEntity),
+            language: parsed.language === 'id' ? 'id' : 'en',
+            showCarImages: parsed.showCarImages !== false,
+            autoPayTaxes: parsed.autoPayTaxes !== false,
+            centralBankRate: sanitizeBaseRate(parsed.centralBankRate),
+            cashLoans: sanitizeCashLoans(parsed.cashLoans),
+            depositos: sanitizeDepositos(parsed.depositos),
+            ...sanitizeFinancialStaff(parsed),
+            reksadanaHoldings: sanitizeHoldings(parsed.reksadanaHoldings),
+            ptUpgradedDay: Number.isFinite(parsed.ptUpgradedDay) ? parsed.ptUpgradedDay : undefined,
+            financeDaily: sanitizeFinanceDaily(parsed.financeDaily),
+            financeCursor: typeof parsed.financeCursor === 'string' ? parsed.financeCursor : undefined,
+            bankruptcyPromptDismissed: parsed.bankruptcyPromptDismissed === true,
+            lastCharityEventDay: Number.isFinite(parsed.lastCharityEventDay) ? parsed.lastCharityEventDay : undefined,
+            viralBoostUntilDay: Number.isFinite(parsed.viralBoostUntilDay) ? parsed.viralBoostUntilDay : undefined,
+            lastBribeDay: Number.isFinite(parsed.lastBribeDay) ? parsed.lastBribeDay : undefined,
+            scandalUntilDay: Number.isFinite(parsed.scandalUntilDay) ? parsed.scandalUntilDay : undefined,
+            hasCsrTaxCredit: parsed.hasCsrTaxCredit === true,
+            tipsEnabled: typeof parsed.tipsEnabled === 'boolean' ? parsed.tipsEnabled : true,
+            // Saves from before the tutorial existed belong to players who already know the game
+            tutorialSeen: typeof parsed.tutorialSeen === 'boolean' ? parsed.tutorialSeen : true,
+            dismissedTips: Array.isArray(parsed.dismissedTips) ? parsed.dismissedTips : [],
+          });
+          return { ok: true };
+        } catch {
+          return { ok: false, error: 'Malformed JSON save file.' };
+        }
+      },
+
+      resetGame: () => set(createInitialState()),
+
+      takeWorkingCapitalLoan: (bankId, tenorMonths) => {
+        const state = get();
+        const bank = getBank(bankId);
+        if (!bank) return { ok: false, error: 'Unknown bank.' };
+        if (isScandalActive(state.scandalUntilDay, getCurrentDay(state.totalHoursElapsed))) {
+          return { ok: false, error: 'Credit frozen during the Public Scandal: banks will not approve new loans.' };
+        }
+        if (!isBankUnlocked(bank, state.reputation)) {
+          return { ok: false, error: `${bank.name} needs ${bank.minReputation}% reputation (yours is ${Math.round(state.reputation)}%).` };
+        }
+        if (state.cashLoans.some((l) => l.bankId === bank.id)) {
+          return { ok: false, error: `You already have a working-capital loan from ${bank.name}.` };
+        }
+        if (![12, 24, 36].includes(tenorMonths)) return { ok: false, error: 'Working capital runs for 12, 24 or 36 months.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const loan = createCashLoan(bank, tenorMonths, state.centralBankRate, day, `cash-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, getBackToBackDiscount(state.legalEntity, state.depositos, bank.id));
+        set({
+          cash: state.cash + loan.principal,
+          cashLoans: [...state.cashLoans, loan],
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'income',
+              category: 'loan_proceeds',
+              description: `Working-capital loan from ${bank.name}: ${tenorMonths} months at ${(loan.annualInterestRate * 100).toFixed(2)}%`,
+              amount: loan.principal,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
+      payoffSingleLoan: (loanId, kind) => {
+        const state = get();
+        const loan = kind === 'vehicle' ? state.loans.find((l) => l.id === loanId) : state.cashLoans.find((l) => l.id === loanId);
+        if (!loan) return { ok: false, error: 'This loan is already settled.' };
+        const quote = getEarlyPayoffQuote(loan);
+        if (state.cash < quote.total) return { ok: false, error: 'Not enough cash to settle this loan.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const bankName = getBank(loan.bankId)?.name;
+        const spec =
+          kind === 'vehicle'
+            ? getCatalogItem(state.fleet.find((v) => v.uid === (loan as VehicleLoan).vehicleUid)?.catalogId ?? '')
+            : undefined;
+        set({
+          cash: state.cash - quote.total,
+          loans: kind === 'vehicle' ? state.loans.filter((l) => l.id !== loanId) : state.loans,
+          cashLoans: kind === 'cash' ? state.cashLoans.filter((l) => l.id !== loanId) : state.cashLoans,
+          fleet: kind === 'vehicle' ? state.fleet.map((v) => (v.loanId === loanId ? { ...v, loanId: undefined } : v)) : state.fleet,
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'installment',
+              description: `Early payoff${bankName ? ` · ${bankName}` : ''}: ${kind === 'vehicle' ? (spec ? `${spec.brand} ${spec.model}` : 'vehicle loan') : 'working-capital loan'} (owed ${Math.round(quote.remaining).toLocaleString('id-ID')} + ${Math.round(EARLY_PAYOFF_FEE_RATE * 100)}% fee)`,
+              amount: quote.total,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true, total: quote.total };
+      },
+
+      payoffAllLoans: () => {
+        const state = get();
+        const count = state.loans.length + state.cashLoans.length;
+        if (count === 0) return { ok: false, error: 'You have no loans to pay off.' };
+        const total = [...state.loans, ...state.cashLoans].reduce((sum, l) => sum + getEarlyPayoffQuote(l).total, 0);
+        if (state.cash < total) return { ok: false, error: 'Not enough cash to settle every loan.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - total,
+          loans: [],
+          cashLoans: [],
+          fleet: state.fleet.map((v) => (v.loanId ? { ...v, loanId: undefined } : v)),
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'installment',
+              description: `Early payoff of all loans (${count}), including the ${Math.round(EARLY_PAYOFF_FEE_RATE * 100)}% fee`,
+              amount: total,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true, total, count };
+      },
+
+      dismissBankruptcyPrompt: () => set({ bankruptcyPromptDismissed: true }),
+    }),
+    {
+      name: 'rent-car-manager-save-v1',
+      storage: createJSONStorage(() => createDebouncedLocalStorage()),
+      // Saves written before a field existed get its default instead of undefined
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<GameState>;
+        return {
+          ...current,
+          ...saved,
+          upgrades: sanitizeUpgrades(saved.upgrades),
+          fleet: Array.isArray(saved.fleet) ? saved.fleet.map(migrateOverhaulFields) : current.fleet,
+          requests: Array.isArray(saved.requests) ? migrateRequests(saved.requests) : [],
+          activityLog: Array.isArray(saved.activityLog) ? saved.activityLog : [],
+          vipBookings: Array.isArray(saved.vipBookings) ? saved.vipBookings : [],
+          legalCases: Array.isArray(saved.legalCases) ? saved.legalCases : [],
+          hqCityId: typeof saved.hqCityId === 'string' && getCity(saved.hqCityId) ? saved.hqCityId : null,
+          legalEntity: sanitizeLegalEntity(saved.legalEntity),
+          language: saved.language === 'id' ? 'id' : 'en',
+          showCarImages: saved.showCarImages !== false,
+          autoPayTaxes: saved.autoPayTaxes !== false,
+          centralBankRate: sanitizeBaseRate(saved.centralBankRate),
+          cashLoans: sanitizeCashLoans(saved.cashLoans),
+          depositos: sanitizeDepositos(saved.depositos),
+          ...sanitizeFinancialStaff(saved),
+          reksadanaHoldings: sanitizeHoldings(saved.reksadanaHoldings),
+          ptUpgradedDay: Number.isFinite(saved.ptUpgradedDay) ? saved.ptUpgradedDay : undefined,
+          financeDaily: sanitizeFinanceDaily(saved.financeDaily),
+          financeCursor: typeof saved.financeCursor === 'string' ? saved.financeCursor : undefined,
+          bankruptcyPromptDismissed: saved.bankruptcyPromptDismissed === true,
+          lastCharityEventDay: Number.isFinite(saved.lastCharityEventDay) ? saved.lastCharityEventDay : undefined,
+          viralBoostUntilDay: Number.isFinite(saved.viralBoostUntilDay) ? saved.viralBoostUntilDay : undefined,
+          lastBribeDay: Number.isFinite(saved.lastBribeDay) ? saved.lastBribeDay : undefined,
+          scandalUntilDay: Number.isFinite(saved.scandalUntilDay) ? saved.scandalUntilDay : undefined,
+          hasCsrTaxCredit: saved.hasCsrTaxCredit === true,
+        };
+      },
+      partialize: (state) => ({
+        cash: state.cash,
+        reputation: state.reputation,
+        totalHoursElapsed: state.totalHoursElapsed,
+        speed: state.speed,
+        autoPauseOnEvents: state.autoPauseOnEvents,
+        eventFrequency: state.eventFrequency,
+        marketEvents: state.marketEvents,
+        usedListings: state.usedListings,
+        fleet: state.fleet,
+        requests: state.requests,
+        loans: state.loans,
+        ledger: state.ledger,
+        companyName: state.companyName,
+        companyColor: state.companyColor,
+        upgrades: state.upgrades,
+        activityLog: state.activityLog,
+        vipBookings: state.vipBookings,
+        legalCases: state.legalCases,
+        hqCityId: state.hqCityId,
+        legalEntity: state.legalEntity,
+        language: state.language,
+        showCarImages: state.showCarImages,
+        autoPayTaxes: state.autoPayTaxes,
+        centralBankRate: state.centralBankRate,
+        cashLoans: state.cashLoans,
+        depositos: state.depositos,
+        financeOfficeLevel: state.financeOfficeLevel,
+        financialManagerAutoInvest: state.financialManagerAutoInvest,
+        financialManagerInvestLimit: state.financialManagerInvestLimit,
+        financialManager: state.financialManager,
+        financialManagerCandidates: state.financialManagerCandidates,
+        financialManagerRefreshDay: state.financialManagerRefreshDay,
+        financialManagerRerolls: state.financialManagerRerolls,
+        financialRecoveries: state.financialRecoveries,
+        reksadanaHoldings: state.reksadanaHoldings,
+        ptUpgradedDay: state.ptUpgradedDay,
+        financeDaily: state.financeDaily,
+        financeCursor: state.financeCursor,
+        bankruptcyPromptDismissed: state.bankruptcyPromptDismissed,
+        lastCharityEventDay: state.lastCharityEventDay,
+        viralBoostUntilDay: state.viralBoostUntilDay,
+        lastBribeDay: state.lastBribeDay,
+        scandalUntilDay: state.scandalUntilDay,
+        hasCsrTaxCredit: state.hasCsrTaxCredit,
+        tipsEnabled: state.tipsEnabled,
+        tutorialSeen: state.tutorialSeen,
+        dismissedTips: state.dismissedTips,
+      }),
+    }
+  )
+);

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "tanjung-lombok-utara",
+    "name": "Tanjung, Lombok Utara (NTB)",
+    "region": "NTB",
+    "coords": [
+      -8.35,
+      116.15
+    ],
+    "mode": "road"
+  },
+  {
+    "id": "bima",
+    "name": "Bima (NTB)",
+    "region": "NTB",
+    "coords": [
+      -8.46,
+      118.726
+    ],
+    "mode": "road"
+  },
+  {
+    "id": "kupang",
+    "name": "Kupang (NTT)",
+    "region": "NTT",
+    "coords": [
+      -10.1772,
+      123.607
+    ],
+    "mode": "road"
+  },
+  {
+    "id": "maumere",
+    "name": "Maumere, Sikka (NTT)",
+    "region": "NTT",
+    "coords": [
+      -8.619,
+      122.211
+    ],
+    "mode": "road"
+  },
+  {
+    "id": "waingapu",
+    "name": "Waingapu, Sumba Timur (NTT)",
+    "region": "NTT",
+    "coords": [
+      -9.656,
+      120.264
+    ],
+    "mode": "road"
+  },
+  {
+    "id": "palu",
+    "name": "Palu (Sulawesi Tengah)",
+    "region": "Sulawesi",
+    "coords": [
+      -0.9003,
+      119.8779
+    ],
+    "mode": "road"
+  },
+  {
+    "id": "ambon",
+    "name": "Ambon (Maluku)",
+    "region": "Maluku",
+    "coords": [
+      -3.6954,
+      128.1814
+    ],
+    "mode": "sea"
+  },
+  {
+    "id": "sorong",
+    "name": "Sorong (Papua Barat Daya)",
+    "region": "Papua",
+    "coords": [
+      -0.8762,
+      131.2558
+    ],
+    "mode": "sea"
+  },
+  {
+    "id": "jayapura",
+    "name": "Jayapura (Papua)",
+    "region": "Papua",
+    "coords": [
+      -2.5337,
+      140.7181
+    ],
+    "mode": "sea"
+  },
+  {
+    "id": "wamena",
+    "name": "Wamena (Papua Pegunungan)",
+    "region": "Papua",
+    "coords": [
+      -4.095,
+      138.95
+    ],
+    "mode": "sea"
+  }
+]

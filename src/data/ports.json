@@ -1,0 +1,18 @@
+[
+  {
+    "id": "tanjung-priok",
+    "name": "Tanjung Priok Port",
+    "coords": [
+      -6.103,
+      106.883
+    ]
+  },
+  {
+    "id": "tanjung-perak",
+    "name": "Tanjung Perak Port",
+    "coords": [
+      -7.2086,
+      112.7312
+    ]
+  }
+]

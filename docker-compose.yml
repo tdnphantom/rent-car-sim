@@ -1,0 +1,35 @@
+services:
+  # Development: Vite on :5173 proxying /api to :3001
+  dev:
+    build:
+      context: .
+      target: dev
+    ports:
+      - "5173:5173"
+      - "3001:3001"
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - ./data:/app/data
+    environment:
+      - DB_PATH=/app/data/game.db
+      - SUPERUSER_NAME=$SU_NAME
+      - SUPERUSER_PASS=$SU_PASS
+      - CHOKIDAR_USEPOLLING=true
+    command: sh -c "node server/index.mjs & npm run dev -- --host 0.0.0.0"
+
+  # Production: Single container for Cloudflare Tunnel -> http://localhost:3001
+  app:
+    build:
+      context: .
+      target: prod
+    profiles: ["prod"]
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DB_PATH=/app/data/game.db
+      - SUPERUSER_NAME=$SU_NAME
+      - SUPERUSER_PASS=$SU_PASS
+    restart: unless-stopped

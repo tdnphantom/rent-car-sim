@@ -1,0 +1,96 @@
+/** Thin client for the game server (server/index.mjs). Everything is under /api. */
+
+export type UserRole = 'player' | 'superuser';
+
+export interface Session {
+  token: string;
+  username: string;
+  role: UserRole;
+  /** Server time the session was created; missing on sessions stored by older versions */
+  startedAt?: number;
+}
+
+export type AnnouncementSeverity = 'info' | 'warning' | 'critical';
+
+export interface SystemStatus {
+  announcement: { id: string; message: string; severity: AnnouncementSeverity; createdAt: number } | null;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  forceLogoutAfter: number;
+  activePlayerCount?: number;
+  finalSaveWindowMs?: number;
+}
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  role: UserRole;
+  updatedAt: number | null;
+  saveBytes: number;
+}
+
+export class ApiError extends Error {
+  status: number;
+  /** Machine-readable reason, e.g. FORCED_LOGOUT */
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function request<T>(method: string, path: string, token?: string | null, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, 'Cannot reach the server. Check your connection.');
+  }
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* non-JSON error page */
+  }
+  if (!res.ok) {
+    const message =
+      data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+        ? data.error
+        : `Server error (${res.status})`;
+    const code = data && typeof data === 'object' && 'code' in data && typeof data.code === 'string' ? data.code : undefined;
+    throw new ApiError(res.status, message, code);
+  }
+  return data as T;
+}
+
+export const api = {
+  register: (username: string, password: string) =>
+    request<Session>('POST', '/register', null, { username, password }),
+  login: (username: string, password: string) =>
+    request<Session>('POST', '/login', null, { username, password }),
+  logout: (token: string) => request<{ ok: true }>('POST', '/logout', token, {}),
+  me: (token: string) => request<{ username: string; role: UserRole; startedAt?: number }>('GET', '/me', token),
+  systemStatus: (token?: string | null) => request<SystemStatus>('GET', '/system/status', token),
+  adminAnnouncement: (token: string, message: string, severity: AnnouncementSeverity) =>
+    request<SystemStatus>('POST', '/admin/announcement', token, { message, severity }),
+  adminForceLogout: (token: string) => request<SystemStatus>('POST', '/admin/force-logout', token, {}),
+  adminMaintenance: (token: string, maintenanceMode: boolean, maintenanceMessage: string) =>
+    request<SystemStatus>('POST', '/admin/maintenance', token, { maintenanceMode, maintenanceMessage }),
+  getSave: (token: string) =>
+    request<{ save: unknown | null; updatedAt: number | null }>('GET', '/save', token),
+  putSave: (token: string, save: unknown) =>
+    request<{ ok: true; updatedAt: number }>('PUT', '/save', token, { save }),
+  adminUsers: (token: string) => request<{ users: AdminUser[] }>('GET', '/admin/users', token),
+  adminResetPassword: (token: string, userId: number, newPassword: string) =>
+    request<{ ok: true; username: string }>('POST', '/admin/reset-password', token, { userId, newPassword }),
+  adminDeleteUser: (token: string, userId: number) =>
+    request<{ ok: true; username: string }>('POST', '/admin/delete-user', token, { userId, confirm: 'CONFIRM DELETION' }),
+};

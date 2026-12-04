@@ -1,0 +1,781 @@
+[
+  {
+    "name": "Soekarno-Hatta Airport (CGK)",
+    "cityId": "jakarta",
+    "coords": [
+      -6.1256,
+      106.6558
+    ]
+  },
+  {
+    "name": "Sudirman CBD, Jaksel",
+    "cityId": "jakarta",
+    "coords": [
+      -6.2246,
+      106.8091
+    ]
+  },
+  {
+    "name": "Halim Perdanakusuma (HLP)",
+    "cityId": "jakarta",
+    "coords": [
+      -6.2655,
+      106.8855
+    ]
+  },
+  {
+    "name": "Kelapa Gading, Jakut",
+    "cityId": "jakarta",
+    "coords": [
+      -6.1586,
+      106.9056
+    ]
+  },
+  {
+    "name": "BSD City, Tangerang",
+    "cityId": "jakarta",
+    "coords": [
+      -6.3018,
+      106.6524
+    ]
+  },
+  {
+    "name": "Bogor Botanical Area",
+    "cityId": "jakarta",
+    "coords": [
+      -6.5976,
+      106.7995
+    ]
+  },
+  {
+    "name": "Bekasi Summarecon",
+    "cityId": "jakarta",
+    "coords": [
+      -6.2261,
+      107.0012
+    ]
+  },
+  {
+    "name": "Puncak Pass Resort",
+    "cityId": "jakarta",
+    "coords": [
+      -6.7024,
+      106.9964
+    ],
+    "steep": true
+  },
+  {
+    "name": "Husein Sastranegara Airport (BDO)",
+    "cityId": "bandung",
+    "coords": [
+      -6.9006,
+      107.5763
+    ]
+  },
+  {
+    "name": "Bandung Station",
+    "cityId": "bandung",
+    "coords": [
+      -6.9147,
+      107.6021
+    ]
+  },
+  {
+    "name": "Dago Pakar, Bandung",
+    "cityId": "bandung",
+    "coords": [
+      -6.8585,
+      107.635
+    ],
+    "steep": true
+  },
+  {
+    "name": "Lembang Highlands",
+    "cityId": "bandung",
+    "coords": [
+      -6.8123,
+      107.618
+    ],
+    "steep": true
+  },
+  {
+    "name": "Kota Baru Parahyangan",
+    "cityId": "bandung",
+    "coords": [
+      -6.8555,
+      107.489
+    ]
+  },
+  {
+    "name": "Buah Batu, Bandung",
+    "cityId": "bandung",
+    "coords": [
+      -6.956,
+      107.6359
+    ]
+  },
+  {
+    "name": "Ciwidey Valley",
+    "cityId": "bandung",
+    "coords": [
+      -7.1044,
+      107.4592
+    ],
+    "steep": true
+  },
+  {
+    "name": "Cimahi Town",
+    "cityId": "bandung",
+    "coords": [
+      -6.8722,
+      107.542
+    ]
+  },
+  {
+    "name": "Ahmad Yani Airport (SRG)",
+    "cityId": "semarang",
+    "coords": [
+      -6.9714,
+      110.3745
+    ]
+  },
+  {
+    "name": "Simpang Lima, Semarang",
+    "cityId": "semarang",
+    "coords": [
+      -6.9905,
+      110.423
+    ]
+  },
+  {
+    "name": "Tawang Station, Semarang",
+    "cityId": "semarang",
+    "coords": [
+      -6.965,
+      110.429
+    ]
+  },
+  {
+    "name": "Tembalang Campus Area",
+    "cityId": "semarang",
+    "coords": [
+      -7.05,
+      110.438
+    ]
+  },
+  {
+    "name": "Ungaran Town",
+    "cityId": "semarang",
+    "coords": [
+      -7.141,
+      110.404
+    ]
+  },
+  {
+    "name": "Salatiga City",
+    "cityId": "semarang",
+    "coords": [
+      -7.33,
+      110.5
+    ]
+  },
+  {
+    "name": "Kendal Town",
+    "cityId": "semarang",
+    "coords": [
+      -6.922,
+      110.203
+    ]
+  },
+  {
+    "name": "Demak Town",
+    "cityId": "semarang",
+    "coords": [
+      -6.894,
+      110.639
+    ]
+  },
+  {
+    "name": "Tugu Station, Yogyakarta",
+    "cityId": "yogyakarta",
+    "coords": [
+      -7.7893,
+      110.3631
+    ]
+  },
+  {
+    "name": "Adisutjipto Airport (JOG)",
+    "cityId": "yogyakarta",
+    "coords": [
+      -7.7882,
+      110.4317
+    ]
+  },
+  {
+    "name": "Yogyakarta Intl Airport (YIA)",
+    "cityId": "yogyakarta",
+    "coords": [
+      -7.9007,
+      110.057
+    ]
+  },
+  {
+    "name": "Prambanan Temple Area",
+    "cityId": "yogyakarta",
+    "coords": [
+      -7.752,
+      110.4914
+    ]
+  },
+  {
+    "name": "Borobudur Temple Area",
+    "cityId": "yogyakarta",
+    "coords": [
+      -7.6079,
+      110.2038
+    ]
+  },
+  {
+    "name": "Parangtritis Beach",
+    "cityId": "yogyakarta",
+    "coords": [
+      -8.0267,
+      110.3317
+    ]
+  },
+  {
+    "name": "Kaliurang Highlands",
+    "cityId": "yogyakarta",
+    "coords": [
+      -7.61,
+      110.432
+    ],
+    "steep": true
+  },
+  {
+    "name": "Gamping, Sleman",
+    "cityId": "yogyakarta",
+    "coords": [
+      -7.807,
+      110.32
+    ]
+  },
+  {
+    "name": "Juanda Airport (SUB)",
+    "cityId": "surabaya",
+    "coords": [
+      -7.3798,
+      112.7869
+    ]
+  },
+  {
+    "name": "Tunjungan Plaza, Surabaya",
+    "cityId": "surabaya",
+    "coords": [
+      -7.2625,
+      112.7381
+    ]
+  },
+  {
+    "name": "Gubeng Station, Surabaya",
+    "cityId": "surabaya",
+    "coords": [
+      -7.2655,
+      112.752
+    ]
+  },
+  {
+    "name": "Pakuwon Mall West",
+    "cityId": "surabaya",
+    "coords": [
+      -7.2896,
+      112.6732
+    ]
+  },
+  {
+    "name": "Tanjung Perak Port",
+    "cityId": "surabaya",
+    "coords": [
+      -7.2086,
+      112.7312
+    ]
+  },
+  {
+    "name": "Sidoarjo Town",
+    "cityId": "surabaya",
+    "coords": [
+      -7.4478,
+      112.7183
+    ]
+  },
+  {
+    "name": "Gresik Town",
+    "cityId": "surabaya",
+    "coords": [
+      -7.155,
+      112.652
+    ]
+  },
+  {
+    "name": "Mojokerto Town",
+    "cityId": "surabaya",
+    "coords": [
+      -7.47,
+      112.434
+    ]
+  },
+  {
+    "name": "Abdul Rachman Saleh Airport",
+    "cityId": "malang",
+    "coords": [
+      -7.9266,
+      112.7145
+    ]
+  },
+  {
+    "name": "Alun-Alun Malang",
+    "cityId": "malang",
+    "coords": [
+      -7.9826,
+      112.6308
+    ]
+  },
+  {
+    "name": "Malang Station",
+    "cityId": "malang",
+    "coords": [
+      -7.9777,
+      112.6368
+    ]
+  },
+  {
+    "name": "Batu Town Square",
+    "cityId": "malang",
+    "coords": [
+      -7.8695,
+      112.528
+    ],
+    "steep": true
+  },
+  {
+    "name": "Singosari, Malang",
+    "cityId": "malang",
+    "coords": [
+      -7.893,
+      112.664
+    ]
+  },
+  {
+    "name": "Kepanjen Town",
+    "cityId": "malang",
+    "coords": [
+      -8.13,
+      112.57
+    ]
+  },
+  {
+    "name": "Tumpang Town",
+    "cityId": "malang",
+    "coords": [
+      -8.0,
+      112.75
+    ],
+    "steep": true
+  },
+  {
+    "name": "Sengkaling, Malang",
+    "cityId": "malang",
+    "coords": [
+      -7.917,
+      112.59
+    ]
+  },
+  {
+    "name": "Serang Alun-Alun",
+    "cityId": "serang",
+    "coords": [
+      -6.1103,
+      106.164
+    ]
+  },
+  {
+    "name": "Merak Port",
+    "cityId": "serang",
+    "coords": [
+      -5.928,
+      106.007
+    ]
+  },
+  {
+    "name": "Cilegon City",
+    "cityId": "serang",
+    "coords": [
+      -6.0025,
+      106.018
+    ]
+  },
+  {
+    "name": "Anyer Beach",
+    "cityId": "serang",
+    "coords": [
+      -6.069,
+      105.953
+    ]
+  },
+  {
+    "name": "Banten Lama Heritage Area",
+    "cityId": "serang",
+    "coords": [
+      -6.035,
+      106.153
+    ]
+  },
+  {
+    "name": "Pandeglang Town",
+    "cityId": "serang",
+    "coords": [
+      -6.309,
+      106.104
+    ]
+  },
+  {
+    "name": "Sukabumi City Center",
+    "cityId": "sukabumi",
+    "coords": [
+      -6.9277,
+      106.93
+    ]
+  },
+  {
+    "name": "Pelabuhan Ratu Beach",
+    "cityId": "sukabumi",
+    "coords": [
+      -6.987,
+      106.55
+    ]
+  },
+  {
+    "name": "Ciletuh Geopark",
+    "cityId": "sukabumi",
+    "coords": [
+      -7.15539,
+      106.46009
+    ],
+    "steep": true
+  },
+  {
+    "name": "Cibadak Town",
+    "cityId": "sukabumi",
+    "coords": [
+      -6.887,
+      106.779
+    ]
+  },
+  {
+    "name": "Cibodas Botanical Garden",
+    "cityId": "sukabumi",
+    "coords": [
+      -6.7467,
+      107.0
+    ],
+    "steep": true
+  },
+  {
+    "name": "Cicurug Town",
+    "cityId": "sukabumi",
+    "coords": [
+      -6.779,
+      106.794
+    ]
+  },
+  {
+    "name": "Cirebon Station",
+    "cityId": "cirebon",
+    "coords": [
+      -6.705,
+      108.556
+    ]
+  },
+  {
+    "name": "Keraton Kasepuhan",
+    "cityId": "cirebon",
+    "coords": [
+      -6.725,
+      108.564
+    ]
+  },
+  {
+    "name": "Trusmi Batik Village",
+    "cityId": "cirebon",
+    "coords": [
+      -6.705,
+      108.51
+    ]
+  },
+  {
+    "name": "Kertajati Airport (KJT)",
+    "cityId": "cirebon",
+    "coords": [
+      -6.649,
+      108.162
+    ]
+  },
+  {
+    "name": "Kuningan Town",
+    "cityId": "cirebon",
+    "coords": [
+      -6.976,
+      108.485
+    ]
+  },
+  {
+    "name": "Indramayu Town",
+    "cityId": "cirebon",
+    "coords": [
+      -6.327,
+      108.32
+    ]
+  },
+  {
+    "name": "Tasikmalaya City Center",
+    "cityId": "tasikmalaya",
+    "coords": [
+      -7.3274,
+      108.2207
+    ]
+  },
+  {
+    "name": "Tasikmalaya Station",
+    "cityId": "tasikmalaya",
+    "coords": [
+      -7.3146,
+      108.227
+    ]
+  },
+  {
+    "name": "Singaparna Town",
+    "cityId": "tasikmalaya",
+    "coords": [
+      -7.356,
+      108.113
+    ]
+  },
+  {
+    "name": "Ciamis Town",
+    "cityId": "tasikmalaya",
+    "coords": [
+      -7.326,
+      108.353
+    ]
+  },
+  {
+    "name": "Banjar City",
+    "cityId": "tasikmalaya",
+    "coords": [
+      -7.37,
+      108.537
+    ]
+  },
+  {
+    "name": "Pangandaran Beach",
+    "cityId": "tasikmalaya",
+    "coords": [
+      -7.687,
+      108.65
+    ]
+  },
+  {
+    "name": "Purwokerto Station",
+    "cityId": "purwokerto",
+    "coords": [
+      -7.4217,
+      109.225
+    ]
+  },
+  {
+    "name": "Baturraden Highlands",
+    "cityId": "purwokerto",
+    "coords": [
+      -7.305,
+      109.23
+    ],
+    "steep": true
+  },
+  {
+    "name": "Jenderal Soedirman Airport",
+    "cityId": "purwokerto",
+    "coords": [
+      -7.465,
+      109.414
+    ]
+  },
+  {
+    "name": "Banyumas Old Town",
+    "cityId": "purwokerto",
+    "coords": [
+      -7.513,
+      109.296
+    ]
+  },
+  {
+    "name": "Purbalingga Town",
+    "cityId": "purwokerto",
+    "coords": [
+      -7.388,
+      109.364
+    ]
+  },
+  {
+    "name": "Cilacap Town",
+    "cityId": "purwokerto",
+    "coords": [
+      -7.72,
+      109.01
+    ]
+  },
+  {
+    "name": "Adisumarmo Airport (SOC)",
+    "cityId": "surakarta",
+    "coords": [
+      -7.516,
+      110.757
+    ]
+  },
+  {
+    "name": "Solo Balapan Station",
+    "cityId": "surakarta",
+    "coords": [
+      -7.556,
+      110.821
+    ]
+  },
+  {
+    "name": "Keraton Surakarta",
+    "cityId": "surakarta",
+    "coords": [
+      -7.574,
+      110.827
+    ]
+  },
+  {
+    "name": "Kartasura Town",
+    "cityId": "surakarta",
+    "coords": [
+      -7.556,
+      110.738
+    ]
+  },
+  {
+    "name": "Tawangmangu Highlands",
+    "cityId": "surakarta",
+    "coords": [
+      -7.66,
+      111.125
+    ],
+    "steep": true
+  },
+  {
+    "name": "Sukoharjo Town",
+    "cityId": "surakarta",
+    "coords": [
+      -7.683,
+      110.842
+    ]
+  },
+  {
+    "name": "Kediri City Center",
+    "cityId": "kediri",
+    "coords": [
+      -7.816,
+      112.011
+    ]
+  },
+  {
+    "name": "Dhoho Airport (DHX)",
+    "cityId": "kediri",
+    "coords": [
+      -7.833,
+      111.94
+    ]
+  },
+  {
+    "name": "Kediri Station",
+    "cityId": "kediri",
+    "coords": [
+      -7.819,
+      112.024
+    ]
+  },
+  {
+    "name": "Pare Town",
+    "cityId": "kediri",
+    "coords": [
+      -7.753,
+      112.192
+    ]
+  },
+  {
+    "name": "Tulungagung Town",
+    "cityId": "kediri",
+    "coords": [
+      -8.065,
+      111.902
+    ]
+  },
+  {
+    "name": "Blitar Town",
+    "cityId": "kediri",
+    "coords": [
+      -8.095,
+      112.168
+    ]
+  },
+  {
+    "name": "Jember City Center",
+    "cityId": "jember",
+    "coords": [
+      -8.17,
+      113.7
+    ]
+  },
+  {
+    "name": "Notohadinegoro Airport",
+    "cityId": "jember",
+    "coords": [
+      -8.292,
+      113.696
+    ]
+  },
+  {
+    "name": "Jember Station",
+    "cityId": "jember",
+    "coords": [
+      -8.161,
+      113.722
+    ]
+  },
+  {
+    "name": "Bondowoso Town",
+    "cityId": "jember",
+    "coords": [
+      -7.913,
+      113.821
+    ]
+  },
+  {
+    "name": "Puger Beach",
+    "cityId": "jember",
+    "coords": [
+      -8.36,
+      113.46
+    ]
+  },
+  {
+    "name": "Rambipuji Town",
+    "cityId": "jember",
+    "coords": [
+      -8.212,
+      113.614
+    ]
+  }
+]

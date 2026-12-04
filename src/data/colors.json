@@ -1,0 +1,10 @@
+[
+  { "id": "sky", "name": "Sky Blue", "hex": "#0ea5e9" },
+  { "id": "crimson", "name": "Crimson Red", "hex": "#e11d48" },
+  { "id": "emerald", "name": "Emerald Green", "hex": "#10b981" },
+  { "id": "amber", "name": "Sunrise Amber", "hex": "#f59e0b" },
+  { "id": "violet", "name": "Royal Violet", "hex": "#8b5cf6" },
+  { "id": "graphite", "name": "Graphite Black", "hex": "#334155" },
+  { "id": "pearl", "name": "Pearl White", "hex": "#e2e8f0" },
+  { "id": "teal", "name": "Lagoon Teal", "hex": "#14b8a6" }
+]

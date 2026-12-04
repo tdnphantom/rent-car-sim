@@ -1,0 +1,412 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import {
+  advanceSimulationTick,
+  calculateMonthlyInstallment,
+  calculateRefuelCost,
+  calculateRepairCost,
+  createRentalRequest,
+  generatePlateNumber,
+  getCatalogItem,
+} from '../engine/simulation';
+import { GameSpeed, GameState, OwnedVehicle, VehicleLoan } from '../types/game';
+
+const STARTING_CASH_IDR = 500_000_000;
+
+interface GameActions {
+  setSpeed: (speed: GameSpeed) => void;
+  tick: (deltaHours?: number) => void;
+  buyVehicleCash: (catalogId: string) => { ok: boolean; message: string };
+  buyVehicleFinanced: (
+    catalogId: string,
+    downPaymentPercent: number,
+    tenorMonths: 12 | 24 | 36 | 48 | 60
+  ) => { ok: boolean; message: string };
+  assignBooking: (requestId: string, vehicleUid: string) => { ok: boolean; message: string };
+  refuelVehicle: (vehicleUid: string) => { ok: boolean; message: string };
+  serviceVehicle: (vehicleUid: string) => { ok: boolean; message: string };
+  exportSaveJson: () => string;
+  importSaveJson: (rawJson: string) => { ok: boolean; message: string };
+  resetGame: () => void;
+}
+
+export type GameStore = GameState & GameActions;
+
+const createInitialState = (): GameState => ({
+  cash: STARTING_CASH_IDR,
+  reputation: 50,
+  totalHoursElapsed: 8, // Start Day 1 at 08:00
+  speed: 1,
+  fleet: [],
+  requests: [createRentalRequest([], 50), createRentalRequest([], 50)],
+  loans: [],
+  ledger: [],
+});
+
+export const useGameStore = create<GameStore>()(
+  persist(
+    (set, get) => ({
+      ...createInitialState(),
+
+      setSpeed: (speed) => set({ speed }),
+
+      tick: (deltaHours = 1) => {
+        const state = get();
+        if (state.speed === 0) return;
+        const nextState = advanceSimulationTick(state, deltaHours);
+        set(nextState);
+      },
+
+      buyVehicleCash: (catalogId) => {
+        const spec = getCatalogItem(catalogId);
+        if (!spec) return { ok: false, message: 'Vehicle model not found in catalog.' };
+
+        const state = get();
+        if (state.cash < spec.buyPrice) {
+          return { ok: false, message: 'Insufficient cashBoth modules separate pure simulation math (`src/engine/simulation.ts`) from persistent Zustand state mutations (`src/store/useGameStore.ts`) while loading vehicle specs dynamically from `src/data/cars.json`.
+
+### 1. `src/engine/simulation.ts`
+
+```typescript
+import carsData from '../data/cars.json';
+import {
+  CarCategory,
+  GameState,
+  LedgerEntry,
+  OwnedVehicle,
+  RentalRequest,
+  VehicleCatalogItem,
+  VehicleLoan,
+} from '../types/game';
+
+export const VEHICLE_CATALOG: VehicleCatalogItem[] = carsData as VehicleCatalogItem[];
+
+export const HOURS_PER_DAY = 24;
+export const DAYS_PER_MONTH = 30;
+export const DEFAULT_TANK_LITERS = 45;
+
+export const FUEL_PRICE_IDR: Record<'RON92' | 'Diesel', number> = {
+  RON92: 12950,
+  Diesel: 13900,
+};
+
+const CUSTOMER_NAMES = [
+  'Budi Santoso',
+  'Siti Rahmawati',
+  'Andi Pratama',
+  'Dewi Lestari',
+  'Rizky Ramadhan',
+  'Nadia Putri',
+  'Hendro Wijaya',
+  'Ayu Kartika',
+  'Fajar Nugroho',
+  'Rina Marlina',
+];
+
+const ROUTE_PRESETS: Array<{
+  label: string;
+  distanceKm: number;
+  origin: [number, number];
+  destination: [number, number];
+}> = [
+  {
+    label: 'Soekarno-Hatta Airport - Sudirman CBD',
+    distanceKm: 32,
+    origin: [-6.1256, 106.6558],
+    destination: [-6.2146, 106.8211],
+  },
+  {
+    label: 'Gambir Station - Bandung Dago',
+    distanceKm: 155,
+    origin: [-6.1767, 106.8306],
+    destination: [-6.8852, 107.6131],
+  },
+  {
+    label: 'Semarang Tawang - Solo Balapan',
+    distanceKm: 105,
+    origin: [-6.9647, 110.4278],
+    destination: [-7.5567, 110.8214],
+  },
+  {
+    label: 'Semarang Simpang Lima - Borobudur',
+    distanceKm: 92,
+    origin: [-6.9904, 110.4229],
+    destination: [-7.6079, 110.2038],
+  },
+  {
+    label: 'Jakarta Selatan - Puncak Bogor',
+    distanceKm: 68,
+    origin: [-6.2615, 106.8106],
+    destination: [-6.7024, 106.9963],
+  },
+];
+
+export function getCatalogItem(catalogId: string): VehicleCatalogItem | undefined {
+  return VEHICLE_CATALOG.find((item) => item.id === catalogId);
+}
+
+export function getCurrentDay(totalHoursElapsed: number): number {
+  return Math.floor(totalHoursElapsed / HOURS_PER_DAY) + 1;
+}
+
+export function generatePlateNumber(): string {
+  const prefixes = ['B', 'H', 'D', 'F', 'AB'];
+  const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+  const digits = Math.floor(1000 + Math.random() * 9000);
+  const letters = Array.from({ length: 3 }, () =>
+    String.fromCharCode(65 + Math.floor(Math.random() * 26))
+  ).join('');
+  return `${prefix} ${digits} ${letters}`;
+}
+
+export function calculateMonthlyInstallment(
+  buyPrice: number,
+  downPaymentPercent: number,
+  tenorMonths: 12 | 24 | 36 | 48 | 60,
+  annualInterestRate = 0.08
+): { downPayment: number; principal: number; monthlyInstallment: number } {
+  const downPayment = Math.round((buyPrice * downPaymentPercent) / 100);
+  const principal = Math.max(0, buyPrice - downPayment);
+  const totalInterest = principal * annualInterestRate * (tenorMonths / 12);
+  const monthlyInstallment = Math.round((principal + totalInterest) / tenorMonths);
+  return { downPayment, principal, monthlyInstallment };
+}
+
+export function calculateMaintenanceCost(
+  vehicle: OwnedVehicle,
+  catalog: VehicleCatalogItem
+): number {
+  const wearRatio = Math.max(0, 100 - vehicle.condition) / 100;
+  return Math.round(catalog.maintenanceBaseCost * (0.4 + wearRatio * 1.6));
+}
+
+export function calculateRefuelCost(
+  vehicle: OwnedVehicle,
+  catalog: VehicleCatalogItem
+): number {
+  const missingRatio = Math.max(0, 100 - vehicle.fuelLevel) / 100;
+  const litersNeeded = DEFAULT_TANK_LITERS * missingRatio;
+  return Math.round(litersNeeded * FUEL_PRICE_IDR[catalog.fuelType]);
+}
+
+function createRandomRequest(
+  totalHoursElapsed: number,
+  reputation: number
+): RentalRequest {
+  const availableCategories: CarCategory[] =
+    reputation >= 75
+      ? ['economy', 'mpv', 'suv', 'luxury']
+      : reputation >= 50
+        ? ['economy', 'mpv', 'suv']
+        : ['economy', 'mpv'];
+
+  const category =
+    availableCategories[Math.floor(Math.random() * availableCategories.length)];
+  const matchingModels = VEHICLE_CATALOG.filter((c) => c.category === category);
+  const referenceCar =
+    matchingModels[Math.floor(Math.random() * matchingModels.length)] ??
+    VEHICLE_CATALOG[0];
+
+  const route = ROUTE_PRESETS[Math.floor(Math.random() * ROUTE_PRESETS.length)];
+  const durationDays = Math.floor(1 + Math.random() * 4);
+  const roundTripKm = route.distanceKm * 2 * durationDays;
+  const repMultiplier = 0.9 + (reputation / 100) * 0.35;
+  const offeredPayout = Math.round(
+    (referenceCar.baseDailyRate * durationDays * repMultiplier) / 5000
+  ) * 5000;
+
+  return {
+    id: `req-${totalHoursElapsed}-${Math.random().toString(36).slice(2, 7)}`,
+    customerName: CUSTOMER_NAMES[Math.floor(Math.random() * CUSTOMER_NAMES.length)],
+    requiredCategory: category,
+    minSeats: category === 'economy' || category === 'luxury' ? 4 : 7,
+    preferredTransmission: Math.random() > 0.65 ? 'AT' : undefined,
+    durationDays,
+    distanceKm: roundTripKm,
+    offeredPayout,
+    expiresInHours: Math.floor(6 + Math.random() * 12),
+    originCoords: route.origin,
+    destinationCoords: route.destination,
+    destinationLabel: route.label,
+  };
+}
+
+function appendLedger(
+  ledger: LedgerEntry[],
+  entry: Omit<LedgerEntry, 'id'>
+): LedgerEntry[] {
+  const nextEntry: LedgerEntry = {
+    ...entry,
+    id: `led-${entry.day}-${Math.random().toString(36).slice(2, 8)}`,
+  };
+  return [nextEntry, ...ledger].slice(0, 200);
+}
+
+/**
+ * Advances simulation state by `hoursStep` (typically 1 hour per tick).
+ * Pure function: returns a new GameState without mutating input.
+ */
+export function advanceSimulationTick(
+  state: GameState,
+  hoursStep = 1
+): GameState {
+  const nextTotalHours = state.totalHoursElapsed + hoursStep;
+  const previousDay = getCurrentDay(state.totalHoursElapsed);
+  const currentDay = getCurrentDay(nextTotalHours);
+  const crossedNewDay = currentDay > previousDay;
+
+  let cash = state.cash;
+  let reputation = state.reputation;
+  let ledger = state.ledger;
+
+  // 1. Update fleet rentals, wear, fuel burn, and maintenance completion
+  const fleet: OwnedVehicle[] = state.fleet.map((vehicle) => {
+    const catalog = getCatalogItem(vehicle.catalogId);
+    if (!catalog) return vehicle;
+
+    if (vehicle.status === 'maintenance') {
+      const remaining = (vehicle.maintenanceRemainingHours ?? 0) - hoursStep;
+      if (remaining <= 0) {
+        return {
+          ...vehicle,
+          status: 'idle',
+          condition: 100,
+          maintenanceRemainingHours: undefined,
+        };
+      }
+      return {
+        ...vehicle,
+        maintenanceRemainingHours: remaining,
+      };
+    }
+
+    if (vehicle.status === 'rented' && vehicle.activeRental) {
+      const rental = vehicle.activeRental;
+      const kmThisTick =
+        (rental.totalDistanceKm / Math.max(1, rental.totalHours)) * hoursStep;
+      const litersBurned = kmThisTick / catalog.fuelConsumptionKmPerLiter;
+      const fuelPercentUsed = (litersBurned / DEFAULT_TANK_LITERS) * 100;
+
+      // Wear scales faster when condition is already low
+      const conditionPenalty = vehicle.condition < 35 ? 1.45 : 1.0;
+      const wearLoss = (kmThisTick / 160) * conditionPenalty;
+
+      const nextCondition = Math.max(5, Number((vehicle.condition - wearLoss).toFixed(2)));
+      const nextFuel = Math.max(0, Number((vehicle.fuelLevel - fuelPercentUsed).toFixed(2)));
+      const nextRemainingHours = rental.remainingHours - hoursStep;
+      const nextCoveredKm = Math.min(
+        rental.totalDistanceKm,
+        Math.round(rental.distanceCoveredKm + kmThisTick)
+      );
+
+      let alertMessage = rental.alertMessage;
+      if (!alertMessage && nextFuel <= 18) {
+        alertMessage = `Low fuel (${Math.round(nextFuel)}%) near ${rental.destinationLabel}`;
+      } else if (!alertMessage && nextCondition <= 28) {
+        alertMessage = `Mechanical wear warning (${Math.round(nextCondition)}% condition)`;
+      }
+
+      // Trip finished
+      if (nextRemainingHours <= 0) {
+        const hadBreakdown = nextCondition < 20;
+        const finalPayout = hadBreakdown
+          ? Math.round(rental.payout * 0.7)
+          : rental.payout;
+
+        cash += finalPayout;
+        reputation = Math.min(
+          100,
+          Math.max(0, reputation + (hadBreakdown ? -4 : 1))
+        );
+        ledger = appendLedger(ledger, {
+          day: currentDay,
+          type: 'income',
+          category: 'rental',
+          description: `${catalog.brand} ${catalog.model} (${vehicle.plateNumber}) - ${rental.customerName}`,
+          amount: finalPayout,
+        });
+
+        return {
+          ...vehicle,
+          odometerKm: vehicle.odometerKm + rental.totalDistanceKm,
+          condition: nextCondition,
+          fuelLevel: nextFuel,
+          status: 'idle',
+          activeRental: undefined,
+        };
+      }
+
+      return {
+        ...vehicle,
+        condition: nextCondition,
+        fuelLevel: nextFuel,
+        activeRental: {
+          ...rental,
+          distanceCoveredKm: nextCoveredKm,
+          remainingHours: nextRemainingHours,
+          alertMessage,
+        },
+      };
+    }
+
+    return vehicle;
+  });
+
+  // 2. Process monthly loan installment deductions when a due day arrives
+  const loans: VehicleLoan[] = [];
+  if (crossedNewDay) {
+    for (const loan of state.loans) {
+      if (currentDay >= loan.nextDueDay && loan.monthsRemaining > 0) {
+        const targetCar = fleet.find((v) => v.uid === loan.vehicleUid);
+        const catalog = targetCar ? getCatalogItem(targetCar.catalogId) : undefined;
+        const label = catalog
+          ? `${catalog.brand} ${catalog.model} (${targetCar?.plateNumber})`
+          : loan.vehicleUid;
+
+        cash -= loan.monthlyInstallment;
+        ledger = appendLedger(ledger, {
+          day: currentDay,
+          type: 'expense',
+          category: 'installment',
+          description: `Monthly installment: ${label}`,
+          amount: loan.monthlyInstallment,
+        });
+
+        const remainingMonths = loan.monthsRemaining - 1;
+        if (remainingMonths > 0) {
+          loans.push({
+            ...loan,
+            monthsRemaining: remainingMonths,
+            nextDueDay: loan.nextDueDay + DAYS_PER_MONTH,
+          });
+        }
+      } else {
+        loans.push(loan);
+      }
+    }
+  } else {
+    loans.push(...state.loans);
+  }
+
+  // 3. Age existing booking requests and spawn new demand
+  const activeRequests = state.requests
+    .map((req) => ({ ...req, expiresInHours: req.expiresInHours - hoursStep }))
+    .filter((req) => req.expiresInHours > 0);
+
+  const maxQueueSize = Math.min(8, 3 + Math.floor(fleet.length * 0.75));
+  const spawnProbability = 0.28 + (reputation / 100) * 0.25;
+  if (activeRequests.length < maxQueueSize && Math.random() < spawnProbability) {
+    activeRequests.push(createRandomRequest(nextTotalHours, reputation));
+  }
+
+  return {
+    ...state,
+    cash,
+    reputation,
+    totalHoursElapsed: nextTotalHours,
+    fleet,
+    requests: activeRequests,
+    loans,
+    ledger,
+  };
+}

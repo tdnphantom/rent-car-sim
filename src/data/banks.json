@@ -1,0 +1,72 @@
+{
+  "centralBank": {
+    "id": "bank-nusantara",
+    "name": "Bank Nusantara",
+    "initialBaseRate": 0.06,
+    "minBaseRate": 0.045,
+    "maxBaseRate": 0.085,
+    "adjustmentCycleDays": 90
+  },
+  "commercialBanks": [
+    {
+      "id": "bank-bro",
+      "name": "Bank BRO",
+      "tagline": "Easy approval for new micro-fleet operators",
+      "minReputation": 0,
+      "rateSpread": 0.055,
+      "minDownPaymentPercent": 20,
+      "maxTenorMonths": 36,
+      "maxCashLoan": 25000000
+    },
+    {
+      "id": "bank-botanis",
+      "name": "Bank BOTANIS",
+      "tagline": "Flexible tenors for growing regional fleets",
+      "minReputation": 20,
+      "rateSpread": 0.0475,
+      "minDownPaymentPercent": 20,
+      "maxTenorMonths": 48,
+      "maxCashLoan": 35000000
+    },
+    {
+      "id": "bank-taco",
+      "name": "Bank TACO",
+      "tagline": "Digital-first lender with quick approvals for growing fleets",
+      "minReputation": 35,
+      "rateSpread": 0.04,
+      "minDownPaymentPercent": 20,
+      "maxTenorMonths": 48,
+      "maxCashLoan": 50000000
+    },
+    {
+      "id": "bank-bini",
+      "name": "Bank BINI",
+      "tagline": "Competitive commercial rates for established garages",
+      "minReputation": 50,
+      "rateSpread": 0.0325,
+      "minDownPaymentPercent": 25,
+      "maxTenorMonths": 48,
+      "maxCashLoan": 65000000
+    },
+    {
+      "id": "bank-manja",
+      "name": "Bank Manja",
+      "tagline": "Corporate fleet financing with 60-month tenors",
+      "minReputation": 65,
+      "rateSpread": 0.024,
+      "minDownPaymentPercent": 25,
+      "maxTenorMonths": 60,
+      "maxCashLoan": 85000000
+    },
+    {
+      "id": "bank-baca",
+      "name": "Bank BACA",
+      "tagline": "Prime partner rate for top-rated rental companies",
+      "minReputation": 85,
+      "rateSpread": 0.015,
+      "minDownPaymentPercent": 30,
+      "maxTenorMonths": 60,
+      "maxCashLoan": 120000000
+    }
+  ]
+}

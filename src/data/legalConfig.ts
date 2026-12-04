@@ -1,0 +1,327 @@
+import type { LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype } from '../types/game';
+
+export const DAYS_PER_YEAR = 360;
+export const DAYS_PER_PLATE_CYCLE = 1800; // 5 in-game years
+export const BASE_ANNUAL_PKB_RATE = 0.015; // 1.5% of OTR buyPrice
+export const BASE_PLATE_RENEWAL_IDR = 1_250_000;
+export const HQ_RELOCATION_BASE_FEE_IDR = 25_000_000;
+export const VEHICLE_MUTASI_FEE_IDR = 2_000_000;
+export const REMOTE_PLATE_TAX_SURCHARGE = 0.1; // +10% annual PKB surcharge when registeredCityId !== hqCityId
+
+/** Progressive PKB multipliers for Personal (Perorangan) ownership by 0-based car index */
+export const PERSONAL_PROGRESSIVE_MULTIPLIERS = [1.0, 1.33, 1.66, 2.0, 2.33];
+
+
+/** Investment Feature */
+export const DEPOSITO_FINAL_TAX_RATE = 0.2; // 20% PPh Final on Deposito interest
+export const DEPOSITO_EARLY_BREAK_PENALTY = 0.01; // 1% principal penalty + 0% interest
+export const PT_BACK_TO_BACK_LOAN_DISCOUNT = 0.005; // -0.5% loan rate spread at partner bank
+export const PT_MONTHLY_BASE_OVERHEAD_IDR = 6_000_000;
+export const PT_MONTHLY_PER_UNIT_OVERHEAD_IDR = 500_000; // Applied for units > 10
+export const PT_ANNUAL_COMMERCIAL_INSURANCE_IDR = 2_000_000; // Per unit/year; halves repair costs
+export const PT_UMKM_REVENUE_THRESHOLD_IDR = 4_800_000_000; // Trailing 360d revenue trigger for PPh Badan
+export const PT_QUARTERLY_PPH_BADAN_RATE = 0.12; // 12% quarterly net profit tax once graduated
+
+
+/* ── Financial Manager (CV and PT) ── */
+export interface FinancialManagerSpec {
+  label: string;
+  /** Each candidate's monthly salary multiple of the HQ city's UMP is rolled in this band, in whole percents */
+  umpRange: [number, number];
+  /** Added to the annual Deposito rate, on positions opened by hand or by the manager */
+  depositoBonus: number;
+  /** Added to the annual Reksadana return */
+  fundBonus: number;
+  /** Taken off the annual return of positions the manager invested; hand-opened ones keep the full yield */
+  autoSpread: number;
+  /** Share of each automatic sweep that goes into a Deposito; the rest goes into a money market fund */
+  autoDepositoShare: number;
+  /** Multiplier on the PT's quarterly PPh Badan */
+  pphMult: number;
+  /** Chance per year of starting to embezzle */
+  annualTheftRisk: number;
+  perks: string[];
+}
+
+export const FINANCIAL_MANAGERS: Record<FinancialManagerArchetype, FinancialManagerSpec> = {
+  high_risk: {
+    label: 'Aggressive Yield Broker',
+    umpRange: [0.45, 0.65],
+    depositoBonus: 0.0125,
+    fundBonus: 0.0125,
+    autoSpread: 0,
+    autoDepositoShare: 0.2,
+    pphMult: 1,
+    annualTheftRisk: 0.09,
+    perks: ['+1.25% a year on Deposito and Reksadana', 'Auto-invest: 80% Reksadana, 20% Deposito, no spread', 'High embezzlement risk (about 9% a year)'],
+  },
+  balanced: {
+    label: 'Corporate Tax Strategist',
+    umpRange: [0.95, 1.05],
+    depositoBonus: 0.0035,
+    fundBonus: 0,
+    autoSpread: 0.0015,
+    autoDepositoShare: 0.5,
+    pphMult: 0.85,
+    annualTheftRisk: 0.025,
+    perks: ['15% less quarterly PPh Badan', '+0.35% Deposito rate', 'Auto-invest: half and half, your lending banks first, 0.15% spread', 'Low embezzlement risk (about 2.5% a year)'],
+  },
+  low_risk: {
+    label: 'Ex-Bank Auditor',
+    umpRange: [1.25, 1.35],
+    depositoBonus: 0,
+    fundBonus: 0,
+    autoSpread: 0.0025,
+    autoDepositoShare: 0.8,
+    pphMult: 1,
+    annualTheftRisk: 0.005,
+    perks: ['Standard yields, clean books', 'Auto-invest: 80% Deposito, 20% Reksadana, 0.25% spread', 'Negligible embezzlement risk (about 0.5% a year)'],
+  },
+};
+export const FINANCE_OFFICE_TIERS: Record<1 | 2, { name: string; price: number; perks: string[] }> = {
+  1: {
+    name: 'Finance & Tax Desk',
+    price: 25_000_000,
+    perks: ['Recruit a Financial Manager', 'Auto Tax Payment (PKB and plate renewal)', 'Auto e-Toll top-up', 'No PT manual bookkeeping surcharge', 'Liquidity protection for upcoming bills'],
+  },
+  2: {
+    name: 'Treasury & Investment Desk',
+    price: 75_000_000,
+    perks: ['Autonomous investment of surplus cash', 'Keeps a protected cash reserve', 'Uses at most 80% of your investment limit'],
+  },
+};
+/** Auto Tax Payment settles a bill this many days before it falls due */
+export const FM_TAX_LEAD_DAYS = 3;
+/** Autonomous investing never pushes the invested total past this share of the entity's limit */
+export const FM_MAX_INVEST_SHARE = 0.8;
+/** Starting cap on what the manager keeps invested on their own; the player can change it or remove it */
+export const FM_DEFAULT_INVEST_LIMIT_IDR = 500_000_000;
+export const FM_CANDIDATE_COUNT = 3;
+/** The candidate board renews by itself this often */
+export const FM_BOARD_REFRESH_DAYS = 7;
+/** First paid reroll of a month; each further one doubles */
+export const FM_REROLL_COST_IDR = 5_000_000;
+export const FM_REROLLS_PER_MONTH = 3;
+export const FM_REROLL_MONTH_DAYS = 30;
+
+export const isFmBoardStale = (refreshDay: number | undefined, currentDay: number): boolean =>
+  refreshDay === undefined || currentDay - refreshDay >= FM_BOARD_REFRESH_DAYS;
+
+/** Where this month's rerolls stand. Months are 30-day blocks of game time counted from Day 1. */
+export const getFmRerollStatus = (rerolls: { month: number; used: number } | undefined, currentDay: number) => {
+  const month = Math.floor((currentDay - 1) / FM_REROLL_MONTH_DAYS);
+  const used = rerolls?.month === month ? rerolls.used : 0;
+  return {
+    month,
+    used,
+    left: Math.max(0, FM_REROLLS_PER_MONTH - used),
+    cost: FM_REROLL_COST_IDR * 2 ** used,
+    /** First day of the next month, when the count and price start over */
+    resetDay: (month + 1) * FM_REROLL_MONTH_DAYS + 1,
+  };
+};
+export const FM_PAY_CYCLE_DAYS = 30;
+/** Nobody bothers to steal until this much cash and Reksadana is within reach */
+export const FM_THEFT_MIN_LIQUID_IDR = 50_000_000;
+/** Days between the audit red flag and the manager running away */
+export const FM_AUDIT_WINDOW_DAYS = 2;
+export const FM_THEFT_SHARE = 0.25;
+export const FM_THEFT_CAP_IDR = 250_000_000;
+export const FM_RECOVERY_DAYS = 7;
+/** Share of the stolen money recovered per Corporate Lawyer Retainer level: 10% at level 1 up to 50% at level 5 */
+export const FM_RECOVERY_SHARE_PER_LEVEL = 0.1;
+export const getFmRecoveryShare = (lawyerLevel: number): number => Math.min(5, Math.max(0, lawyerLevel)) * FM_RECOVERY_SHARE_PER_LEVEL;
+/** Liquidity Shield: look this far ahead and keep this much cash untouched */
+export const FM_SHIELD_DAYS = 3;
+export const FM_SHIELD_BUFFER_IDR = 25_000_000;
+/** Auto-sweep: cash kept back at the very least, and the smallest batch worth investing */
+export const FM_SWEEP_MIN_RESERVE_IDR = 30_000_000;
+export const FM_SWEEP_MIN_IDR = 25_000_000;
+/** A PT without a Financial Manager pays this on its monthly overhead and PPh Badan */
+export const PT_MANUAL_BOOKKEEPING_MULT = 1.1;
+
+export type Powertrain = 'ice' | 'hev' | 'phev' | 'ev';
+
+/** Cars imported outside an official distributor (non-ATPM) pay more annual PKB */
+export const NON_ATPM_PKB_MULT = 1.25;
+
+export const getPowertrainType = (spec: VehicleCatalogItem): Powertrain =>
+  spec.fuelType === 'Electric' ? 'ev' : spec.isPlugIn ? 'phev' : spec.isHybrid || /hev/i.test(spec.model) ? 'hev' : 'ice';
+
+export const meetsPowertrainRule = (spec: VehicleCatalogItem, rule: PowertrainRule | undefined): boolean => {
+  if (!rule) return true;
+  const type = getPowertrainType(spec);
+  return rule === 'ev' ? type === 'ev' : type !== 'ice';
+};
+
+/** Trip condition wear: regenerative braking and electric drive go easier on the car */
+export const POWERTRAIN_WEAR_MULT: Record<Powertrain, number> = { ice: 1, hev: 0.85, phev: 0.8, ev: 0.7 };
+/** Routine service: two drivetrains to look after, or high-voltage diagnostics */
+export const POWERTRAIN_SERVICE_MULT: Record<Powertrain, number> = { ice: 1, hev: 1.25, phev: 1.3, ev: 1.35 };
+/** Annual PKB only; the 5-year plate renewal is the same for every car */
+export const POWERTRAIN_PKB_MULT: Record<Powertrain, number> = { ice: 1, hev: 0.5, phev: 0.35, ev: 0.15 };
+
+/** Higher-mileage cars wear faster and cost more to service. Each band applies above `aboveKm`. */
+export const MILEAGE_BANDS = [
+  { aboveKm: 200_000, wear: 1.7, service: 1.5 },
+  { aboveKm: 150_000, wear: 1.45, service: 1.3 },
+  { aboveKm: 100_000, wear: 1.25, service: 1.15 },
+  { aboveKm: 50_000, wear: 1.1, service: 1.05 },
+] as const;
+
+const getMileageBand = (odometerKm: number) => MILEAGE_BANDS.find((b) => odometerKm > b.aboveKm);
+export const getMileageWearMultiplier = (odometerKm: number): number => getMileageBand(odometerKm)?.wear ?? 1;
+export const getMileageServiceMultiplier = (odometerKm: number): number => getMileageBand(odometerKm)?.service ?? 1;
+
+/** Ceiling on used-car age wear and mileage wear together, so used cars stay worth buying */
+export const AGE_MILEAGE_WEAR_CAP = 2;
+
+/** Workshop overhauls open at this effective wear mileage (or earlier on a worn used car) */
+export const OVERHAUL_MIN_KM = 100_000;
+/** Price as a share of the list price, before the multipliers, and days in the workshop */
+export const OVERHAUL_TIERS: Record<OverhaulTier, { costShare: number; hours: number }> = {
+  half: { costShare: 0.1, hours: 24 },
+  full: { costShare: 0.22, hours: 48 },
+};
+/** Hybrids need battery and inverter reconditioning, electric cars a high-voltage pack replacement */
+export const OVERHAUL_POWERTRAIN_MULT: Record<Powertrain, number> = { ice: 1, hev: 1.15, phev: 1.15, ev: 1.25 };
+/** A chassis takes only so many full overhauls, and the second one finds more fatigue */
+export const MAX_FULL_OVERHAULS = 2;
+export const SECOND_OVERHAUL_SURCHARGE = 1.35;
+/** Wear mileage a half overhaul takes off */
+export const HALF_OVERHAUL_KM = 80_000;
+/** Inreyen (break-in) after a full overhaul */
+export const INREYEN_KM = 1_000;
+export const INREYEN_SPEED_MULT = 0.8;
+/** The top in-house mechanic level has the tooling to rebuild engines and HV packs cheaper */
+export const MECHANIC_MAX_LEVEL = 3;
+export const MASTER_WORKSHOP_OVERHAUL_MULT = 0.75;
+
+/** Effective wear mileage: since new, or since the point the last overhaul moved it to. The odometer never goes back. */
+export const getWearKm = (v: { odometerKm: number; lastOverhaulKm?: number }): number =>
+  Math.max(0, v.odometerKm - (v.lastOverhaulKm ?? 0));
+
+/** Restoration (body, interior, wiring and papers) takes the Used mark off a car that had a full overhaul */
+export const RESTORATION_HOURS = 72;
+/** Price as a share of the list price: a base, plus more for every year of age when the car was bought */
+export const RESTORATION_BASE_SHARE = 0.06;
+export const RESTORATION_SHARE_PER_YEAR = 0.02;
+export const RESTORATION_MAX_AGE_YEARS = 7;
+
+export const getRestorationCost = (spec: VehicleCatalogItem, ageYearsAtPurchase = 0, costMult = 1): number => {
+  const share = RESTORATION_BASE_SHARE + RESTORATION_SHARE_PER_YEAR * Math.min(RESTORATION_MAX_AGE_YEARS, Math.max(0, ageYearsAtPurchase));
+  return Math.round((spec.buyPrice * share * costMult) / 100_000) * 100_000;
+};
+
+export const getOverhaulCost = (
+  spec: VehicleCatalogItem,
+  tier: OverhaulTier,
+  overhaulCount = 0,
+  mechanicLevel = 0,
+  /** City and legal-entity workshop price multiplier */
+  costMult = 1
+): number => {
+  const surcharge = tier === 'full' && overhaulCount === 1 ? SECOND_OVERHAUL_SURCHARGE : 1;
+  const workshop = mechanicLevel >= MECHANIC_MAX_LEVEL ? MASTER_WORKSHOP_OVERHAUL_MULT : 1;
+  const cost = spec.buyPrice * OVERHAUL_TIERS[tier].costShare * OVERHAUL_POWERTRAIN_MULT[getPowertrainType(spec)] * surcharge * workshop * costMult;
+  return Math.round(cost / 100_000) * 100_000;
+};
+
+export interface LegalEntitySpec {
+  id: LegalEntityType;
+  label: string;
+  upgradeCost: number;
+  maxFleetSize: number; // Infinity for PT
+  taxMultiplier: number; // Applied on top of base PKB rate (ignored when progressive applies)
+  maintenanceDiscount: number; // 0 to 1
+  nextTier?: LegalEntityType;
+  perksSummary: string;
+}
+
+export interface PemutihanWindow {
+  id: string;
+  name: string;
+  startDayOfYear: number;
+  endDayOfYear: number;
+}
+
+export interface InvestmentTierSpec {
+  maxTotalInvestedIdr: number; // Number.POSITIVE_INFINITY for PT
+  depositoRateOffset: number; // Added to centralBankRate (e.g. -0.015 = BI Rate - 1.5%)
+  allowedTenorsDays: number[];
+  allowFixedIncomeFund: boolean; // Reksadana Pendapatan Tetap
+}
+
+export const LEGAL_ENTITIES: Record<LegalEntityType, LegalEntitySpec> = {
+  personal: {
+    id: 'personal',
+    label: 'Perorangan (Personal)',
+    upgradeCost: 0,
+    maxFleetSize: 5,
+    taxMultiplier: 1.0,
+    maintenanceDiscount: 0,
+    nextTier: 'cv',
+    perksSummary: 'Max 5 units · Subject to progressive annual PKB tax (1.5% up to 3.5%)',
+  },
+  cv: {
+    id: 'cv',
+    label: 'CV (Commanditaire Vennootschap)',
+    upgradeCost: 50_000_000,
+    maxFleetSize: 15,
+    taxMultiplier: 1.0, // Flat 1.5% regardless of unit count
+    maintenanceDiscount: 0,
+    nextTier: 'pt',
+    perksSummary: 'Max 15 units · Flat 1.5% annual tax (removes progressive penalty)',
+  },
+  pt: {
+    id: 'pt',
+    label: 'PT (Perseroan Terbatas)',
+    upgradeCost: 200_000_000,
+    maxFleetSize: Number.POSITIVE_INFINITY,
+    taxMultiplier: 0.75, // Reduced ~1.125% commercial fleet tax
+    maintenanceDiscount: 0.1, // 10% routine service discount
+    perksSummary: 'Unlimited fleet · 25% lower annual PKB tax · 10% workshop discount',
+  },
+};
+
+export const PEMUTIHAN_WINDOWS: PemutihanWindow[] = [
+  { id: 'bhayangkara', name: 'Police Day (Hari Bhayangkara, 1 Jul)', startDayOfYear: 181, endDayOfYear: 181 },
+  { id: 'kemerdekaan', name: 'Independence Week (HUT RI, 10–17 Aug)', startDayOfYear: 220, endDayOfYear: 227 },
+  { id: 'pahlawan', name: 'Heroes’ Day (Hari Pahlawan, 10 Nov)', startDayOfYear: 310, endDayOfYear: 310 },
+];
+
+export function getActivePemutihan(currentDay: number): PemutihanWindow | null {
+  const dayOfYear = ((Math.max(1, currentDay) - 1) % DAYS_PER_YEAR) + 1;
+  return (
+    PEMUTIHAN_WINDOWS.find(
+      (w) => dayOfYear >= w.startDayOfYear && dayOfYear <= w.endDayOfYear
+    ) ?? null
+  );
+}
+
+/** Days left in the active Pemutihan window after today (0 = it ends today) */
+export function getPemutihanDaysLeft(currentDay: number, window: PemutihanWindow): number {
+  const dayOfYear = ((Math.max(1, currentDay) - 1) % DAYS_PER_YEAR) + 1;
+  return Math.max(0, window.endDayOfYear - dayOfYear);
+}
+
+export const INVESTMENT_TIERS: Record<LegalEntityType, InvestmentTierSpec> = {
+  personal: {
+    maxTotalInvestedIdr: 100_000_000,
+    depositoRateOffset: -0.015,
+    allowedTenorsDays: [30, 90],
+    allowFixedIncomeFund: false,
+  },
+  cv: {
+    maxTotalInvestedIdr: 350_000_000,
+    depositoRateOffset: -0.0075,
+    allowedTenorsDays: [30, 90, 180],
+    allowFixedIncomeFund: true,
+  },
+  pt: {
+    maxTotalInvestedIdr: Number.POSITIVE_INFINITY,
+    depositoRateOffset: 0, // Corporate Special Rate
+    allowedTenorsDays: [30, 90, 180],
+    allowFixedIncomeFund: true,
+  },
+};

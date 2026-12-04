@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Reloads by itself, so open tabs return to the game once it is back -->
+  <meta http-equiv="refresh" content="30">
+  <meta name="robots" content="noindex">
+  <title>Rent Car Manager · Maintenance</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: #020617; color: #e2e8f0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; }
+    main { max-width: 28rem; padding: 2rem 1.25rem; }
+    .shop { display: block; width: 100%; max-width: 22rem; height: auto; margin: 0 auto; }
+    .gear { animation: spin 6s linear infinite; }
+    .gear.back { animation: spin 4s linear infinite reverse; }
+    .lift { animation: lift 3.2s ease-in-out infinite; }
+    .arm { animation: wrench .7s ease-in-out infinite; }
+    .spark { animation: spark .7s ease-out infinite; }
+    .mechanic { animation: bob 1.4s ease-in-out infinite; }
+    .spare { animation: rock 2.6s ease-in-out infinite; }
+    .eye { animation: blink 4s infinite; }
+    .puff { opacity: 0; animation: puff 2.4s ease-out infinite; }
+    .puff.p2 { animation-delay: .8s; }
+    .puff.p3 { animation-delay: 1.6s; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes lift { 50% { transform: translateY(-5px); } }
+    @keyframes wrench { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(7deg); } }
+    @keyframes spark { 0%, 45% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.35); } }
+    @keyframes bob { 50% { transform: translateY(1.5px); } }
+    @keyframes rock { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+    @keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+    @keyframes puff { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: .55; } 100% { opacity: 0; transform: translate(10px, -48px); } }
+    @media (prefers-reduced-motion: reduce) { .shop * { animation: none !important; } .spark { opacity: 0; } }
+    h1 { font-size: 1.5rem; margin: 1rem 0 .75rem; }
+    p { line-height: 1.6; margin: .5rem 0; color: #cbd5e1; }
+    hr { border: 0; border-top: 1px solid #1e293b; margin: 1.5rem 0; }
+    small { display: block; margin-top: 1.5rem; color: #64748b; }
+    a { display: inline-block; margin-top: 1.25rem; padding: .65rem 1.25rem; border-radius: .5rem;
+      background: #0284c7; color: #fff; font-weight: 600; font-size: .875rem; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <svg class="shop" viewBox="0 0 360 215" role="img" aria-label="A mechanic repairing a car on a lift">
+      <ellipse cx="180" cy="199" rx="172" ry="9" fill="#0f172a"/>
+      <!-- gears -->
+      <g class="gear" style="transform-origin:46px 42px" fill="none" stroke="#334155">
+        <circle cx="46" cy="42" r="15" stroke-width="8" stroke-dasharray="6 5.78"/><circle cx="46" cy="42" r="10" stroke-width="5"/>
+      </g>
+      <g class="gear back" style="transform-origin:73px 65px" fill="none" stroke="#1e293b">
+        <circle cx="73" cy="65" r="9" stroke-width="6" stroke-dasharray="4 3.07"/><circle cx="73" cy="65" r="5.5" stroke-width="4"/>
+      </g>
+      <!-- lift and car move together; the pistons slide into the base -->
+      <g class="lift">
+        <rect x="124" y="152" width="9" height="42" fill="#64748b"/><rect x="213" y="152" width="9" height="42" fill="#64748b"/>
+        <rect x="92" y="148" width="170" height="8" rx="3" fill="#f59e0b"/>
+        <!-- engine bay and open hood -->
+        <rect x="226" y="104" width="46" height="12" rx="3" fill="#0b1220"/>
+        <rect x="233" y="101" width="12" height="9" rx="2" fill="#94a3b8"/><rect x="250" y="103" width="16" height="7" rx="2" fill="#64748b"/>
+        <path d="M268 109 L262 74" stroke="#94a3b8" stroke-width="2"/>
+        <g transform="rotate(-38 224 108)"><rect x="224" y="102" width="56" height="7" rx="3.5" fill="#38bdf8"/></g>
+        <!-- body -->
+        <path d="M104 110 L127 79 Q131 74 139 74 H190 Q198 74 204 80 L231 110 Z" fill="#0ea5e9"/>
+        <path d="M118 107 L135 83 H162 V107 Z M169 83 H190 Q194 83 197 86 L217 107 H169 Z" fill="#bae6fd"/>
+        <path d="M72 146 V122 Q72 109 88 108 H226 V115 H272 V108 Q290 112 290 129 V146 Q290 150 284 150 H78 Q72 150 72 146 Z" fill="#0ea5e9"/>
+        <path d="M78 133 H284" stroke="#0369a1" stroke-width="2"/>
+        <rect x="171" y="117" width="14" height="4" rx="2" fill="#075985"/>
+        <rect x="72" y="117" width="7" height="12" rx="2" fill="#f43f5e"/>
+        <!-- sleepy headlight that blinks -->
+        <ellipse class="eye" style="transform-origin:279px 123px" cx="279" cy="123" rx="6" ry="6" fill="#fef9c3"/>
+        <circle class="eye" style="transform-origin:279px 123px" cx="281" cy="123" r="2.5" fill="#0f172a"/>
+        <!-- rear wheel on, front wheel off -->
+        <circle cx="116" cy="148" r="18" fill="#0f172a" stroke="#334155" stroke-width="3"/><circle cx="116" cy="148" r="7" fill="#cbd5e1"/>
+        <circle cx="244" cy="148" r="18" fill="#0b1220"/><circle cx="244" cy="148" r="9" fill="#94a3b8"/><circle cx="244" cy="148" r="3" fill="#475569"/>
+        <!-- puffs of smoke -->
+        <g fill="#cbd5e1"><circle class="puff" cx="246" cy="92" r="5"/><circle class="puff p2" cx="256" cy="94" r="4"/><circle class="puff p3" cx="238" cy="95" r="3.5"/></g>
+      </g>
+      <rect x="108" y="187" width="138" height="12" rx="3" fill="#475569"/>
+      <!-- spare wheel waiting its turn -->
+      <g class="spare" style="transform-origin:46px 178px">
+        <circle cx="46" cy="178" r="19" fill="#0f172a" stroke="#475569" stroke-width="3"/><circle cx="46" cy="178" r="8" fill="#cbd5e1"/>
+        <path d="M46 170 V186 M38 178 H54" stroke="#64748b" stroke-width="2"/>
+      </g>
+      <!-- toolbox -->
+      <path d="M72 183 V180 H86 V183" fill="none" stroke="#fda4af" stroke-width="3"/><rect x="66" y="183" width="27" height="15" rx="2" fill="#e11d48"/><rect x="66" y="188" width="27" height="2" fill="#9f1239"/>
+      <!-- mechanic -->
+      <rect x="311" y="168" width="9" height="28" rx="4" fill="#1e40af"/><rect x="325" y="168" width="9" height="28" rx="4" fill="#1e3a8a"/>
+      <rect x="307" y="193" width="15" height="6" rx="3" fill="#78350f"/><rect x="323" y="193" width="15" height="6" rx="3" fill="#78350f"/>
+      <g class="mechanic">
+        <rect x="307" y="128" width="31" height="45" rx="12" fill="#2563eb"/>
+        <circle cx="319" cy="114" r="14" fill="#fcd9b6"/>
+        <path d="M304 111 Q306 95 320 96 Q335 97 335 111 Z" fill="#facc15"/><rect x="299" y="109" width="24" height="4" rx="2" fill="#facc15"/>
+        <circle class="eye" style="transform-origin:312px 117px" cx="312" cy="117" r="2" fill="#0f172a"/>
+        <path d="M309 123 Q313 126 317 123" fill="none" stroke="#9a3412" stroke-width="1.5" stroke-linecap="round"/>
+        <!-- arm and wrench turning the bolt -->
+        <g class="arm" style="transform-origin:315px 140px">
+          <path d="M315 140 L291 118" stroke="#3b82f6" stroke-width="9" stroke-linecap="round"/>
+          <path d="M292 119 L267 99" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round"/>
+          <path d="M268 93 A8 8 0 1 0 261 104" fill="none" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="291" cy="118" r="5.5" fill="#fcd9b6"/>
+        </g>
+      </g>
+      <g class="spark" style="transform-origin:259px 95px" stroke="#fde047" stroke-width="2.5" stroke-linecap="round">
+        <path d="M259 85 V79 M250 90 L245 86 M250 100 L244 103 M266 86 L270 80"/>
+      </g>
+    </svg>
+    <h1>Maintenance Mode</h1>
+    <p>Scheduled server maintenance &amp; migration in progress. Your save data is safe.</p>
+    <hr>
+    <div lang="id">
+      <h1>Mode Pemeliharaan</h1>
+      <p>Pemeliharaan dan migrasi server terjadwal sedang berlangsung. Data simpanan Anda aman.</p>
+    </div>
+    <a href="/">Check Status · Cek Status</a>
+    <small>This page refreshes every 30 seconds.<br><span lang="id">Halaman ini dimuat ulang setiap 30 detik.</span></small>
+  </main>
+</body>
+</html>

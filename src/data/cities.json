@@ -1,0 +1,325 @@
+[
+  {
+    "id": "jakarta",
+    "name": "Jakarta",
+    "platePrefix": "B",
+    "ump": 5729876,
+    "coords": [
+      -6.2088,
+      106.8456
+    ],
+    "perkSummary": "+25% Luxury/SUV rates & high corporate demand",
+    "tradeoffSummary": "+15% maintenance & annual tax overhead",
+    "payoutMultiplier": 1.25,
+    "taxAndMaintenanceMultiplier": 1.15,
+    "fuelMultiplier": 1.05,
+    "wearMultiplier": 1.05,
+    "preferredCategories": [
+      "suv",
+      "luxury"
+    ],
+    "vipOfferRateMultiplier": 1.25,
+    "policeEnforcementDailyChance": 0.18,
+    "terrainType": "urban"
+  },
+  {
+    "id": "bandung",
+    "name": "Bandung",
+    "platePrefix": "D",
+    "ump": 4737678,
+    "coords": [
+      -6.9175,
+      107.6191
+    ],
+    "perkSummary": "+20% Economy/MPV weekend tourism demand",
+    "tradeoffSummary": "+10% fuel burn on hill & traffic routes",
+    "payoutMultiplier": 1.1,
+    "taxAndMaintenanceMultiplier": 1.0,
+    "fuelMultiplier": 1.1,
+    "wearMultiplier": 1.05,
+    "preferredCategories": [
+      "economy",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 1.0,
+    "policeEnforcementDailyChance": 0.12,
+    "terrainType": "rural_highland"
+  },
+  {
+    "id": "semarang",
+    "name": "Semarang",
+    "platePrefix": "H",
+    "ump": 3701709,
+    "coords": [
+      -6.9932,
+      110.4203
+    ],
+    "perkSummary": "-15% inter-city fuel cost; balanced central hub",
+    "tradeoffSummary": "Standard baseline payouts and demand",
+    "payoutMultiplier": 1.0,
+    "taxAndMaintenanceMultiplier": 0.95,
+    "fuelMultiplier": 0.85,
+    "wearMultiplier": 1.0,
+    "preferredCategories": [
+      "mpv",
+      "suv"
+    ],
+    "vipOfferRateMultiplier": 0.9,
+    "policeEnforcementDailyChance": 0.1,
+    "terrainType": "urban"
+  },
+  {
+    "id": "yogyakarta",
+    "name": "Yogyakarta",
+    "platePrefix": "AB",
+    "ump": 2827593,
+    "coords": [
+      -7.7956,
+      110.3695
+    ],
+    "perkSummary": "+30% Economy/MPV bookings; -15% service & tax",
+    "tradeoffSummary": "-15% base daily rental rates",
+    "payoutMultiplier": 0.85,
+    "taxAndMaintenanceMultiplier": 0.85,
+    "fuelMultiplier": 0.95,
+    "wearMultiplier": 0.95,
+    "preferredCategories": [
+      "economy",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 1.1,
+    "policeEnforcementDailyChance": 0.07,
+    "terrainType": "urban"
+  },
+  {
+    "id": "surabaya",
+    "name": "Surabaya",
+    "platePrefix": "L",
+    "ump": 5288796,
+    "coords": [
+      -7.2575,
+      112.7521
+    ],
+    "perkSummary": "+20% SUV/MPV corporate payouts & commercial volume",
+    "tradeoffSummary": "+10% mechanical wear rate",
+    "payoutMultiplier": 1.2,
+    "taxAndMaintenanceMultiplier": 1.05,
+    "fuelMultiplier": 1.0,
+    "wearMultiplier": 1.1,
+    "preferredCategories": [
+      "mpv",
+      "suv"
+    ],
+    "vipOfferRateMultiplier": 1.25,
+    "policeEnforcementDailyChance": 0.15,
+    "terrainType": "urban"
+  },
+  {
+    "id": "malang",
+    "name": "Malang",
+    "platePrefix": "N",
+    "ump": 3736101,
+    "coords": [
+      -7.9666,
+      112.6326
+    ],
+    "perkSummary": "+20% SUV & multi-day leisure bookings",
+    "tradeoffSummary": "+15% wear on mountain & highland routes",
+    "payoutMultiplier": 1.08,
+    "taxAndMaintenanceMultiplier": 0.9,
+    "fuelMultiplier": 1.05,
+    "wearMultiplier": 1.15,
+    "preferredCategories": [
+      "mpv",
+      "suv"
+    ],
+    "vipOfferRateMultiplier": 0.85,
+    "policeEnforcementDailyChance": 0.06,
+    "terrainType": "rural_highland"
+  },
+  {
+    "id": "serang",
+    "name": "Serang",
+    "platePrefix": "A",
+    "ump": 4665928,
+    "coords": [
+      -6.1103,
+      106.164
+    ],
+    "perkSummary": "Close to Jakarta; corporate and port-industry trips from Cilegon and Merak",
+    "tradeoffSummary": "Smaller leisure market than the big cities",
+    "payoutMultiplier": 0.95,
+    "taxAndMaintenanceMultiplier": 1.0,
+    "fuelMultiplier": 1.0,
+    "wearMultiplier": 1.0,
+    "preferredCategories": [
+      "suv",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 0.65,
+    "policeEnforcementDailyChance": 0.08,
+    "terrainType": "urban"
+  },
+  {
+    "id": "sukabumi",
+    "name": "Sukabumi",
+    "platePrefix": "F",
+    "ump": 3192807,
+    "coords": [
+      -6.9277,
+      106.93
+    ],
+    "perkSummary": "Weekend beach and geopark tourism; cheap to run",
+    "tradeoffSummary": "Winding hill roads: +5% fuel burn, +10% wear",
+    "payoutMultiplier": 0.9,
+    "taxAndMaintenanceMultiplier": 0.9,
+    "fuelMultiplier": 1.05,
+    "wearMultiplier": 1.1,
+    "preferredCategories": [
+      "lcgc",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 0.55,
+    "policeEnforcementDailyChance": 0.05,
+    "terrainType": "rural_highland"
+  },
+  {
+    "id": "cirebon",
+    "name": "Cirebon",
+    "platePrefix": "E",
+    "ump": 2878646,
+    "coords": [
+      -6.705,
+      108.556
+    ],
+    "perkSummary": "Flat Pantura corridor and heritage tourism: low fuel burn",
+    "tradeoffSummary": "Lower payouts than the big cities",
+    "payoutMultiplier": 0.9,
+    "taxAndMaintenanceMultiplier": 0.9,
+    "fuelMultiplier": 0.95,
+    "wearMultiplier": 1.0,
+    "preferredCategories": [
+      "lcgc",
+      "city",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 0.6,
+    "policeEnforcementDailyChance": 0.07,
+    "terrainType": "urban"
+  },
+  {
+    "id": "tasikmalaya",
+    "name": "Tasikmalaya",
+    "platePrefix": "Z",
+    "ump": 2980336,
+    "coords": [
+      -7.3274,
+      108.2207
+    ],
+    "perkSummary": "Cheapest service and tax; steady LCGC and family-MPV demand",
+    "tradeoffSummary": "-15% payouts; a small corporate market",
+    "payoutMultiplier": 0.85,
+    "taxAndMaintenanceMultiplier": 0.85,
+    "fuelMultiplier": 1.0,
+    "wearMultiplier": 1.05,
+    "preferredCategories": [
+      "lcgc",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 0.5,
+    "policeEnforcementDailyChance": 0.05,
+    "terrainType": "rural_highland"
+  },
+  {
+    "id": "purwokerto",
+    "name": "Purwokerto",
+    "platePrefix": "R",
+    "ump": 2474599,
+    "coords": [
+      -7.4217,
+      109.225
+    ],
+    "perkSummary": "Baturraden highland tourism and university trips; low tax",
+    "tradeoffSummary": "Foothill roads: +5% fuel burn and wear",
+    "payoutMultiplier": 0.88,
+    "taxAndMaintenanceMultiplier": 0.88,
+    "fuelMultiplier": 1.05,
+    "wearMultiplier": 1.05,
+    "preferredCategories": [
+      "lcgc",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 0.5,
+    "policeEnforcementDailyChance": 0.05,
+    "terrainType": "rural_highland"
+  },
+  {
+    "id": "surakarta",
+    "name": "Surakarta (Solo)",
+    "platePrefix": "AD",
+    "ump": 2570000,
+    "coords": [
+      -7.574,
+      110.827
+    ],
+    "perkSummary": "Culture, weddings and events: strong city-car and MPV demand; flat roads",
+    "tradeoffSummary": "Mid-size market, standard payouts",
+    "payoutMultiplier": 0.95,
+    "taxAndMaintenanceMultiplier": 0.92,
+    "fuelMultiplier": 0.92,
+    "wearMultiplier": 0.98,
+    "preferredCategories": [
+      "city",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 0.8,
+    "policeEnforcementDailyChance": 0.08,
+    "terrainType": "urban"
+  },
+  {
+    "id": "kediri",
+    "name": "Kediri",
+    "platePrefix": "AG",
+    "ump": 2742806,
+    "coords": [
+      -7.816,
+      112.011
+    ],
+    "perkSummary": "Stable regional trade; cheap upkeep and low fuel burn",
+    "tradeoffSummary": "-12% payouts and little luxury demand",
+    "payoutMultiplier": 0.88,
+    "taxAndMaintenanceMultiplier": 0.88,
+    "fuelMultiplier": 0.95,
+    "wearMultiplier": 1.0,
+    "preferredCategories": [
+      "lcgc",
+      "mpv"
+    ],
+    "vipOfferRateMultiplier": 0.55,
+    "policeEnforcementDailyChance": 0.05,
+    "terrainType": "rural_highland"
+  },
+  {
+    "id": "jember",
+    "name": "Jember",
+    "platePrefix": "P",
+    "ump": 3012197,
+    "coords": [
+      -8.17,
+      113.7
+    ],
+    "perkSummary": "Cheapest tax; plantation and beach routes suit MPVs and SUVs",
+    "tradeoffSummary": "Rough roads: +10% wear, long distances",
+    "payoutMultiplier": 0.9,
+    "taxAndMaintenanceMultiplier": 0.85,
+    "fuelMultiplier": 1.0,
+    "wearMultiplier": 1.1,
+    "preferredCategories": [
+      "mpv",
+      "suv"
+    ],
+    "vipOfferRateMultiplier": 0.55,
+    "policeEnforcementDailyChance": 0.04,
+    "terrainType": "rural_highland"
+  }
+]
