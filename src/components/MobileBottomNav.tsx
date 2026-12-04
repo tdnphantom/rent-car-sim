@@ -103,7 +103,8 @@ export function MobileBottomNav<Id extends string>({ items, active, onSelect }: 
                     {item.badge !== undefined && <Badge value={item.badge} alert={item.badgeAlert} />}
                   </span>
                 )}
-                <span className="max-w-full truncate px-0.5 leading-tight">{t(item.label)}</span>
+                {/* Long translations (e.g. Indonesian "Peta Langsung") are set tighter so they fit on small phones */}
+                <span className={`max-w-full truncate leading-tight ${t(item.label).length > 10 ? 'text-[9px] tracking-tighter' : 'px-0.5'}`}>{t(item.label)}</span>
                 {isActive && item.badge !== undefined && <span className="sr-only">{item.badge}</span>}
               </button>
             );

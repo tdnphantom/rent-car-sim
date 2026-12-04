@@ -4,6 +4,9 @@ import carsData from '../data/cars.json';
 import { CATEGORY_LABEL, CATEGORY_ORDER, getRouteHubs } from '../engine/simulation';
 import { useGameStore } from '../store/useGameStore';
 import type { CarCategory, MarketEventKind, TransmissionType, VehicleCatalogItem } from '../types/game';
+import { ExtraCheats, MoneyCheats } from './CheatExtras';
+import { btn } from './cheatStyles';
+import { Section } from './CheatUi';
 import { ModalShell, inputClass } from './ModalShell';
 
 const CATALOG = carsData as VehicleCatalogItem[];
@@ -19,16 +22,6 @@ const EVENT_KINDS: Array<{ kind: MarketEventKind; label: string }> = [
 
 const fmtIDR = (n: number) =>
   new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
-
-const btn =
-  'rounded-md border border-slate-700 bg-slate-800/60 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700';
-
-const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <section className="border-t border-slate-800 pt-4 first:border-t-0 first:pt-0">
-    <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-amber-300/90">{title}</h3>
-    <div className="space-y-2.5">{children}</div>
-  </section>
-);
 
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <label className="block text-[11px] font-medium text-slate-400">
@@ -119,6 +112,7 @@ export const CheatToolsModal: React.FC<CheatToolsModalProps> = ({ open, onClose 
         )}
 
         <Section title={`Money · ${fmtIDR(cash)}`}>
+          <MoneyCheats say={say} />
           <div className="flex flex-wrap gap-1.5">
             {[10_000_000, 100_000_000, 1_000_000_000].map((n) => (
               <button key={n} className={btn} onClick={() => { s().cheatAddCash(n); say(`Added ${fmtIDR(n)}.`); }}>
@@ -305,6 +299,8 @@ export const CheatToolsModal: React.FC<CheatToolsModalProps> = ({ open, onClose 
           </div>
         </Section>
 
+        <ExtraCheats say={say} />
+
         <Section title={`Financial Manager · ${managerName ?? 'none hired'}${flagged ? ' (flagged)' : ''}`}>
           <div className="flex flex-wrap gap-1.5">
             <button
@@ -340,7 +336,7 @@ export const CheatToolsModal: React.FC<CheatToolsModalProps> = ({ open, onClose 
             <select className={`${inputClass} w-auto`} value={eventKind} onChange={(e) => setEventKind(e.target.value as MarketEventKind)} aria-label="Event type">
               {EVENT_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
             </select>
-            <button className={btn} onClick={() => { s().cheatStartMarketEvent(eventKind); say('Event started.'); }}>
+            <button className={btn} onClick={() => { const res = s().cheatStartMarketEvent(eventKind); say(res.ok ? 'Event started.' : (res.error ?? 'Could not start the event.')); }}>
               Start event
             </button>
             <button className={btn} onClick={() => { s().cheatClearMarketEvents(); say('All events ended.'); }}>

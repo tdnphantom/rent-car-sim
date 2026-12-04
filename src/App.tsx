@@ -109,7 +109,11 @@ function GameApp() {
     const MAX_STEPS_PER_SEC = 8;
     const stepsPerSec = Math.min(MAX_STEPS_PER_SEC, (1000 / REAL_MS_PER_GAME_HOUR / TICK_HOURS) * speed);
     const hoursPerStep = (speed * 1000) / REAL_MS_PER_GAME_HOUR / stepsPerSec;
-    const timer = window.setInterval(() => tick(hoursPerStep), 1000 / stepsPerSec);
+    // No single step covers more than an hour, so the fastest speed plays by the same rules as the others
+    const substeps = Math.max(1, Math.ceil(hoursPerStep - 1e-9));
+    const timer = window.setInterval(() => {
+      for (let i = 0; i < substeps; i++) tick(hoursPerStep / substeps);
+    }, 1000 / stepsPerSec);
     return () => window.clearInterval(timer);
   }, [speed, tick]);
 

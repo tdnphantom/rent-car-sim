@@ -24,6 +24,10 @@ const FINAL_SAVE_WINDOW_MS = Number(process.env.FINAL_SAVE_WINDOW_MS) || 90_000;
 const ACTIVE_PLAYER_MS = 90_000;
 const MAX_NOTICE_LENGTH = 300;
 const SEVERITIES = ['info', 'warning', 'critical'];
+const FEEDBACK_CATEGORIES = ['suggestion', 'bug', 'balance', 'other'];
+const FEEDBACK_STATUSES = ['unread', 'read', 'resolved'];
+const MAX_FEEDBACK_LENGTH = 1000;
+const FEEDBACK_COOLDOWN_MS = 120_000;
 const DEFAULT_MAINTENANCE_MESSAGE = 'Scheduled server maintenance & migration in progress. Your save data is safe.';
 
 // ---------------------------------------------------------------- database
@@ -47,6 +51,18 @@ db.exec(`
     created_at INTEGER NOT NULL DEFAULT 0,
     last_seen_at INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS feedback_messages (
+    id           TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL,
+    username     TEXT NOT NULL,
+    company_name TEXT,
+    category     TEXT NOT NULL,
+    message      TEXT NOT NULL,
+    game_context TEXT,
+    status       TEXT NOT NULL DEFAULT 'unread',
+    created_at   INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS feedback_by_user ON feedback_messages (user_id, created_at);
   CREATE TABLE IF NOT EXISTS system_state (
     id    INTEGER PRIMARY KEY CHECK (id = 1),
     value TEXT NOT NULL
@@ -90,6 +106,15 @@ const q = {
     `SELECT COUNT(DISTINCT s.user_id) AS n FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE u.role != 'superuser' AND s.last_seen_at > ? AND s.created_at >= ?`
   ),
+  lastFeedbackAt: db.prepare('SELECT MAX(created_at) AS at FROM feedback_messages WHERE user_id = ?'),
+  insertFeedback: db.prepare(
+    `INSERT INTO feedback_messages (id, user_id, username, company_name, category, message, game_context, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ),
+  listFeedback: db.prepare("SELECT * FROM feedback_messages ORDER BY (status = 'unread') DESC, created_at DESC"),
+  countUnreadFeedback: db.prepare("SELECT COUNT(*) AS n FROM feedback_messages WHERE status = 'unread'"),
+  setFeedbackStatus: db.prepare('UPDATE feedback_messages SET status = ? WHERE id = ?'),
+  deleteFeedback: db.prepare('DELETE FROM feedback_messages WHERE id = ?'),
   readSystem: db.prepare('SELECT value FROM system_state WHERE id = 1'),
   writeSystem: db.prepare('INSERT INTO system_state (id, value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value'),
 };
@@ -135,6 +160,41 @@ function publicStatus() {
 }
 
 const cleanText = (value) => (typeof value === 'string' ? value.trim().slice(0, MAX_NOTICE_LENGTH) : '');
+
+// ---------------------------------------------------------------- feedback
+
+/** Keeps only the snapshot fields the mailbox shows; anything else a client sends is dropped */
+function cleanGameContext(value) {
+  const c = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const text = (v) => (typeof v === 'string' ? v.trim().slice(0, 40) : null);
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+  return JSON.stringify({
+    legalEntity: ['personal', 'cv', 'pt'].includes(c.legalEntity) ? c.legalEntity : null,
+    hqCity: text(c.hqCity),
+    currentDay: num(c.currentDay),
+    fleetCount: num(c.fleetCount),
+    cash: num(c.cash),
+  });
+}
+
+function feedbackRow(row) {
+  let gameContext = null;
+  try {
+    gameContext = row.game_context ? JSON.parse(row.game_context) : null;
+  } catch {
+    /* unreadable snapshot: show the message without it */
+  }
+  return {
+    id: row.id,
+    username: row.username,
+    companyName: row.company_name,
+    category: row.category,
+    message: row.message,
+    gameContext,
+    status: row.status,
+    createdAt: row.created_at,
+  };
+}
 
 // ---------------------------------------------------------------- crypto
 
@@ -378,6 +438,45 @@ async function handleApi(req, res, pathname) {
     const updatedAt = Date.now();
     q.setSave.run(JSON.stringify(save), updatedAt, user.id);
     return sendJson(res, 200, { ok: true, updatedAt });
+  }
+
+  if (pathname === '/api/feedback' && method === 'POST') {
+    // The sender comes from the session; the body cannot name anyone
+    const { user } = requireUser(req);
+    const body = await readJson(req);
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) throw new HttpError(400, 'Write a message first.');
+    if (message.length > MAX_FEEDBACK_LENGTH) throw new HttpError(400, 'The message is too long (1000 characters at most).');
+    if (!FEEDBACK_CATEGORIES.includes(body.category)) throw new HttpError(400, 'Choose a category.');
+    // No await between this check and the insert, so two quick requests cannot both pass
+    const now = Date.now();
+    const last = q.lastFeedbackAt.get(user.id).at;
+    if (last !== null && now - last < FEEDBACK_COOLDOWN_MS) {
+      throw new HttpError(429, 'Please wait 2 minutes between messages.', { retryAfterMs: FEEDBACK_COOLDOWN_MS - (now - last) });
+    }
+    const companyName = typeof body.companyName === 'string' ? body.companyName.trim().slice(0, 60) : '';
+    q.insertFeedback.run(crypto.randomUUID(), user.id, user.username, companyName || null, body.category, message, cleanGameContext(body.gameContext), now);
+    return sendJson(res, 201, { ok: true });
+  }
+
+  if (pathname === '/api/admin/feedback' && method === 'GET') {
+    requireUser(req, 'superuser');
+    return sendJson(res, 200, { feedback: q.listFeedback.all().map(feedbackRow), unreadCount: q.countUnreadFeedback.get().n });
+  }
+
+  const feedbackId = pathname.match(/^\/api\/admin\/feedback\/([0-9a-f-]{36})$/)?.[1];
+  if (feedbackId && method === 'PATCH') {
+    requireUser(req, 'superuser');
+    const body = await readJson(req);
+    if (!FEEDBACK_STATUSES.includes(body.status)) throw new HttpError(400, 'status must be unread, read or resolved');
+    if (q.setFeedbackStatus.run(body.status, feedbackId).changes === 0) throw new HttpError(404, 'Message not found');
+    return sendJson(res, 200, { ok: true, unreadCount: q.countUnreadFeedback.get().n });
+  }
+
+  if (feedbackId && method === 'DELETE') {
+    requireUser(req, 'superuser');
+    if (q.deleteFeedback.run(feedbackId).changes === 0) throw new HttpError(404, 'Message not found');
+    return sendJson(res, 200, { ok: true, unreadCount: q.countUnreadFeedback.get().n });
   }
 
   if (pathname === '/api/admin/announcement' && method === 'POST') {

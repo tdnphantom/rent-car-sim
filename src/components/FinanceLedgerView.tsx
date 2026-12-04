@@ -50,6 +50,7 @@ import { PowertrainBadge, PowertrainPerks } from './PowertrainBadge';
 import { showToast } from '../utils/toast';
 import { formatGameDay, formatUnit } from '../utils/time';
 import { FINANCIAL_MANAGERS } from '../data/legalConfig';
+import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 
 const formatIDR = (amount: number): string =>
@@ -73,7 +74,7 @@ export const FinanceLedgerView: React.FC = () => {
   const fleet = useGameStore((s) => s.fleet);
   const totalHoursElapsed = useGameStore((s) => s.totalHoursElapsed);
   const t = useT();
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const hqCityId = useGameStore((s) => s.hqCityId);
   const legalEntity = useGameStore((s) => s.legalEntity);
   const depositos = useGameStore((s) => s.depositos) ?? [];

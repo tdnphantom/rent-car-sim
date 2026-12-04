@@ -6,6 +6,37 @@ import remoteSitesData from '../data/remoteSites.json';
 import citiesData from '../data/cities.json';
 import hubsData from '../data/hubs.json';
 import {
+  ALL_RISK_DEDUCTIBLE_IDR,
+  ALL_RISK_FLOOD_COVER,
+  ALL_RISK_PREMIUM_RATE,
+  COLLISION_CHANCE_PER_KM,
+  COLLISION_CONDITION_LOSS,
+  COLLISION_HIGHLAND_MULT,
+  COLLISION_REPAIR_HOURS,
+  COLLISION_REPAIR_SHARE,
+  COLLISION_RUSH_HOUR_MULT,
+  COLLISION_WORN_BELOW,
+  COLLISION_WORN_MULT,
+  FLOOD_CITY_IDS,
+  FLOOD_PAYOUT_MULT,
+  FOULING_CHANCE_PER_KM,
+  FOULING_COST_IDR,
+  GPS_LAWYER_RECOVERY_HOURS,
+  GPS_RECOVERY_HOURS,
+  GPS_WEAR,
+  HIGH_COMPRESSION_MIN_PRICE_IDR,
+  KNOCK_WEAR_MULT,
+  RON92_PRICE_MULT,
+  SCAM_BASE_CHANCE,
+  SCAM_CATEGORY_MULT,
+  SCAM_MIN_HOURS,
+  SCAM_RECOVERY_HOURS,
+  SCAM_TOTAL_LOSS_PAYOUT_SHARE,
+  SCAM_UNRECOVERED_CHANCE,
+  SCAM_WEAR,
+  WATER_HAMMER_CHANCE,
+  WATER_HAMMER_COST_IDR,
+  WATER_HAMMER_HOURS,
   BASE_ANNUAL_PKB_RATE,
   BASE_PLATE_RENEWAL_IDR,
   getPowertrainType,
@@ -71,6 +102,7 @@ import type {
   ReksadanaHolding,
   CarCategory,
   EventFrequency,
+  FuelGradePolicy,
   FuelType,
   GameState,
   MarketEffects,
@@ -528,7 +560,7 @@ export const settleVehicleTax = (
     entries,
     vehicle: {
       ...vehicle,
-      ...(due.amnesty
+      ...(due.amnesty && !vehicle.repoHold && !vehicle.repairHold
         ? { status: 'maintenance' as const, maintenanceRemainingHours: SAMSAT_HOLD_HOURS, maintenanceInHouse: undefined, samsatHold: true }
         : {}),
       plateNumber,
@@ -946,11 +978,14 @@ export const OFF_COLOR_PAYOUT_MULT = 0.95;
 export interface Livery {
   companyColor: string;
   entity: LegalEntityType;
+  /** Today's streets: the HQ city is under water */
+  flooded?: boolean;
 }
 
-export const getLivery = (state: { companyColor: string; legalEntity?: LegalEntityType }): Livery => ({
+export const getLivery = (state: { companyColor: string; legalEntity?: LegalEntityType; marketEvents?: MarketEvent[]; hqCityId?: string | null }): Livery => ({
   companyColor: state.companyColor,
   entity: state.legalEntity ?? 'personal',
+  flooded: isFloodActive(state.marketEvents, state.hqCityId),
 });
 
 export const isOffColor = (vehicle: { paintColor?: string }, companyColor: string): boolean =>
@@ -1037,24 +1072,157 @@ export const calculateRefuelQuote = (
   subsidized = false
 ): RefuelQuote | undefined => {
   if (!spec) return undefined;
-  const useSubsidized = subsidized && canUseSubsidizedFuel(spec);
+  const policy = getFuelPolicy(vehicle, spec);
+  // A car held to RON 92+ is never filled with subsidised petrol
+  const useSubsidized = subsidized && canUseSubsidizedFuel(spec) && policy !== 'ron92';
+  const premiumMult = policy === 'ron92' ? RON92_PRICE_MULT : 1;
   const tankCapacity = getTankCapacity(spec);
   const missingFraction = Math.max(0, 100 - vehicle.fuelLevel) / 100;
   const amount = Math.round(missingFraction * tankCapacity * 10) / 10;
   const profile = getSubsidizedProfile(spec);
-  const pricePerUnit = useSubsidized && profile ? profile.price : prices[spec.fuelType];
+  const pricePerUnit = useSubsidized && profile ? profile.price : Math.round((prices[spec.fuelType] * premiumMult) / 50) * 50;
   return {
     subsidized: useSubsidized,
-    priceVsBase: useSubsidized ? 1 : pricePerUnit / FUEL_PRICE_IDR[spec.fuelType],
+    // How far the market is from normal; the RON 92+ premium is a choice, not a price swing
+    priceVsBase: useSubsidized ? 1 : prices[spec.fuelType] / FUEL_PRICE_IDR[spec.fuelType],
     amount,
     unit: getEnergyUnit(spec),
     pricePerUnit,
     cost: Math.round(amount * pricePerUnit),
     fuelType: spec.fuelType,
-    productName: useSubsidized && profile ? profile.name : FUEL_PRODUCT_NAME[spec.fuelType],
+    productName: useSubsidized && profile ? profile.name : `${FUEL_PRODUCT_NAME[spec.fuelType]}${policy === 'ron92' ? ' · RON 92+' : ''}`,
     tankCapacity,
   };
 };
+
+/* ------------------------------------------------------------------ */
+/* Operational risks and fleet protection                              */
+/* ------------------------------------------------------------------ */
+
+const rollRange = ([min, max]: [number, number]): number => min + Math.random() * (max - min);
+const rollIdr = (range: [number, number]): number => Math.round(rollRange(range) / 100_000) * 100_000;
+
+/** Petrol engines (including hybrids) have an octane choice; diesel and electric cars don't */
+export const hasFuelPolicy = (spec: VehicleCatalogItem | undefined): boolean =>
+  Boolean(spec && spec.fuelType !== 'Electric' && spec.fuelType !== 'Diesel');
+
+export const isHighCompression = (spec: VehicleCatalogItem): boolean =>
+  spec.category === 'suv' || spec.category === 'luxury' || spec.category === '4x4' || spec.buyPrice >= HIGH_COMPRESSION_MIN_PRICE_IDR;
+
+export const getFuelPolicy = (vehicle: OwnedVehicle, spec: VehicleCatalogItem | undefined = getCatalogItem(vehicle.catalogId)): FuelGradePolicy | null => {
+  if (!spec || !hasFuelPolicy(spec)) return null;
+  if (vehicle.fuelGrade === 'ron90' || vehicle.fuelGrade === 'ron92') return vehicle.fuelGrade;
+  // A car already carrying subsidised petrol (RON 90) stays on it
+  if (getSubsidizedShare(vehicle) > 0 || spec.category === 'lcgc' || spec.category === 'city') return 'ron90';
+  return isHighCompression(spec) ? 'ron92' : 'ron90';
+};
+
+/** Refuelling clears the old "subsidised tank" marker but keeps the player's octane choice */
+export const keepFuelPolicy = (grade: OwnedVehicle['fuelGrade']): FuelGradePolicy | undefined =>
+  grade === 'ron90' || grade === 'ron92' ? grade : undefined;
+
+/** A premium engine on RON 90 knocks: more wear and fouled injectors */
+export const isKnocking = (vehicle: OwnedVehicle, spec: VehicleCatalogItem | undefined = getCatalogItem(vehicle.catalogId)): boolean =>
+  Boolean(spec && getFuelPolicy(vehicle, spec) === 'ron90' && isHighCompression(spec));
+
+export const getInsurance = (vehicle: OwnedVehicle): 'tlo' | 'all_risk' => (vehicle.insuranceType === 'all_risk' ? 'all_risk' : 'tlo');
+
+export const getAllRiskPremium = (spec: VehicleCatalogItem): number => Math.round((spec.buyPrice * ALL_RISK_PREMIUM_RATE) / 1000) * 1000;
+
+/** What the player pays for a collision body repair */
+export const getBodyRepairShare = (bill: number, vehicle: OwnedVehicle): number =>
+  getInsurance(vehicle) === 'all_risk' ? Math.min(bill, ALL_RISK_DEDUCTIBLE_IDR) : bill;
+
+export const getFloodRepairShare = (bill: number, vehicle: OwnedVehicle): number =>
+  getInsurance(vehicle) === 'all_risk' ? Math.round(bill * (1 - ALL_RISK_FLOOD_COVER)) : bill;
+
+export const isFloodProneCity = (cityId: string | null | undefined): boolean => Boolean(cityId && FLOOD_CITY_IDS.includes(cityId));
+
+/** Events that touch this company: a flood only matters in the flood-prone city it hit */
+export const getLocalEvents = (events: MarketEvent[] = [], hqCityId: string | null | undefined): MarketEvent[] => {
+  const local = events.filter((e) => e.kind !== 'flooding' || (isFloodProneCity(hqCityId) && (e.cityId ?? hqCityId) === hqCityId));
+  return local.length === events.length ? events : local;
+};
+
+export const isFloodActive = (events: MarketEvent[] = [], hqCityId: string | null | undefined): boolean =>
+  getLocalEvents(events, hqCityId).some((e) => e.kind === 'flooding');
+
+/** High ground clearance: unbothered by floods, and in demand during them */
+export const isFloodImmune = (spec: VehicleCatalogItem | undefined): boolean => spec?.category === 'suv' || spec?.category === '4x4';
+
+/** Low cars with a combustion engine that can suck in water */
+export const isFloodVulnerable = (spec: VehicleCatalogItem | undefined): boolean =>
+  Boolean(spec && (spec.category === 'lcgc' || spec.category === 'city') && spec.fuelType !== 'Electric');
+
+export const getFloodPayoutMult = (spec: VehicleCatalogItem | undefined, flooded: boolean | undefined): number =>
+  flooded && isFloodImmune(spec) ? FLOOD_PAYOUT_MULT : 1;
+
+export const applyFloodBonus = (payout: number, spec: VehicleCatalogItem | undefined, flooded: boolean | undefined): number => {
+  const mult = getFloodPayoutMult(spec, flooded);
+  return mult === 1 ? payout : Math.round((payout * mult) / 1000) * 1000;
+};
+
+/** Chance per km of a collision on this trip */
+export const getCollisionChancePerKm = (startCondition: number, rushHour: boolean, highland: boolean): number =>
+  COLLISION_CHANCE_PER_KM *
+  (rushHour ? COLLISION_RUSH_HOUR_MULT : 1) *
+  (highland ? COLLISION_HIGHLAND_MULT : 1) *
+  (startCondition < COLLISION_WORN_BELOW ? COLLISION_WORN_MULT : 1);
+
+export const getScamChance = (spec: VehicleCatalogItem, rental: ActiveRental): number =>
+  rental.totalHours < SCAM_MIN_HOURS || rental.isCharityMission || rental.vip || rental.isSpecialCharter
+    ? 0
+    : SCAM_BASE_CHANCE * (SCAM_CATEGORY_MULT[spec.category] ?? 1);
+
+/** How a pawned car will come back, decided when it goes missing */
+export const rollRepo = (tracked: boolean, hasLawyer: boolean): { hours: number; hold: NonNullable<OwnedVehicle['repoHold']> } =>
+  tracked
+    ? { hours: hasLawyer ? GPS_LAWYER_RECOVERY_HOURS : GPS_RECOVERY_HOURS, hold: { totalLoss: false, wear: GPS_WEAR, tracked } }
+    : { hours: Math.round(rollRange(SCAM_RECOVERY_HOURS)), hold: { totalLoss: Math.random() < SCAM_UNRECOVERED_CHANCE, wear: SCAM_WEAR, tracked } };
+
+export interface IncidentHit {
+  rental: ActiveRental;
+  /** What the player pays right away */
+  cost: number;
+  ledger: string;
+  notice: string;
+}
+
+/** A collision during a trip: damage now, the workshop after the car is back */
+export const applyCollision = (vehicle: OwnedVehicle, spec: VehicleCatalogItem, rental: ActiveRental, condition: number): IncidentHit & { condition: number } => {
+  const cost = getBodyRepairShare(Math.round((spec.buyPrice * rollRange(COLLISION_REPAIR_SHARE)) / 100_000) * 100_000, vehicle);
+  const lost = Math.max(0, Math.min(condition - 5, Math.round(rollRange(COLLISION_CONDITION_LOSS))));
+  return {
+    condition: Number((condition - lost).toFixed(2)),
+    cost,
+    ledger: `Collision body repair${getInsurance(vehicle) === 'all_risk' ? ' (All Risk own-risk deductible)' : ''}: ${spec.brand} ${spec.model} (${vehicle.plateNumber})`,
+    notice: `Fender bender: −${lost}% condition. Body repair cost you Rp ${cost.toLocaleString('id-ID')}; the car goes to the workshop after the trip.`,
+    rental: { ...rental, repairDue: { ...rental.repairDue, bodyHours: Math.round(rollRange(COLLISION_REPAIR_HOURS)), restore: lost } },
+  };
+};
+
+/** Flood water in the engine */
+export const applyWaterHammer = (vehicle: OwnedVehicle, spec: VehicleCatalogItem, rental: ActiveRental): IncidentHit => {
+  const cost = getFloodRepairShare(rollIdr(WATER_HAMMER_COST_IDR), vehicle);
+  return {
+    cost,
+    ledger: `Water-hammer engine repair${getInsurance(vehicle) === 'all_risk' ? ' (All Risk covered 70%)' : ''}: ${spec.brand} ${spec.model} (${vehicle.plateNumber})`,
+    notice: `Water-hammer in the flood. Engine repair cost you Rp ${cost.toLocaleString('id-ID')}; the car stays ${WATER_HAMMER_HOURS}h in the workshop after the trip.`,
+    rental: { ...rental, floodRisk: undefined, repairDue: { ...rental.repairDue, floodHours: WATER_HAMMER_HOURS } },
+  };
+};
+
+/** The renter pawns the car: it is gone until recovered */
+export const pawnVehicle = (vehicle: OwnedVehicle, spec: VehicleCatalogItem, renter: string, upgrades: Partial<UpgradesState>): { vehicle: OwnedVehicle; notice: string } => {
+  const tracked = upgrades.gpsTracker === true;
+  const repo = rollRepo(tracked, (upgrades.lawyerLevel ?? 0) > 0);
+  return {
+    vehicle: { ...vehicle, status: 'maintenance', maintenanceRemainingHours: repo.hours, maintenanceInHouse: undefined, repoHold: repo.hold, activeRental: undefined },
+    notice: `Rental scam: ${renter} pawned ${spec.brand} ${spec.model} (${vehicle.plateNumber}). No rent was paid. ${tracked ? `The GPS tracker found it: police recovery in ${repo.hours}h.` : `Recovery will take about ${Math.round(repo.hours / 24)} days.`}`,
+  };
+};
+
+export const getTotalLossPayout = (spec: VehicleCatalogItem): number => Math.round(spec.buyPrice * SCAM_TOTAL_LOSS_PAYOUT_SHARE);
 
 /* ------------------------------------------------------------------ */
 /* In-house mechanic                                                   */
@@ -1438,7 +1606,8 @@ const HOLIDAY_TITLES: Record<NonNullable<SeasonContext['holiday']>, string> = {
 export const createMarketEvent = (
   kind: MarketEventKind,
   now: number,
-  context: SeasonContext = getSeasonContext(now)
+  context: SeasonContext = getSeasonContext(now),
+  cityId?: string | null
 ): MarketEvent => {
   const base = { id: `mkt-${kind}-${Math.round(now * 60)}`, kind, startHour: now };
   const days = (min: number, max: number) => roundToMinute(randomBetween(min, max) * HOURS_PER_DAY);
@@ -1495,9 +1664,10 @@ export const createMarketEvent = (
     case 'flooding':
       return {
         ...base,
-        title: 'Flooding (banjir)',
-        description: 'Heavy rain floods parts of Jabodetabek. Roads crawl, incidents and wear rise.',
-        endHour: now + days(2, 5),
+        title: 'Seasonal Urban Flooding (Banjir)',
+        description: 'Heavy rain floods low-lying coastal streets. Roads crawl, incidents and wear rise. SUVs and 4x4s earn more; low city cars risk water-hammer.',
+        ...(cityId ? { cityId } : {}),
+        endHour: now + days(2, 4),
         effects: { trafficMult: 0.7, roadEventMult: 2, wearMult: 1.5, demandMult: 0.85 },
       };
     case 'low_season': {
@@ -1514,12 +1684,12 @@ export const createMarketEvent = (
 };
 
 /** Relative likelihood of each kind given the season */
-const marketEventWeights = (ctx: SeasonContext): Record<MarketEventKind, number> => ({
+const marketEventWeights = (ctx: SeasonContext, floodProne: boolean): Record<MarketEventKind, number> => ({
   fuel_price_hike: 1,
   fuel_price_cut: 0.6,
   electricity_tariff_hike: 0.4,
   holiday_rush: ctx.holiday ? 8 : 0.3,
-  flooding: ctx.rainySeason ? 2.5 : 0.1,
+  flooding: !floodProne ? 0 : ctx.rainySeason ? 2.5 : 0.1,
   low_season: ctx.holiday ? 0 : 0.6,
 });
 
@@ -1528,7 +1698,8 @@ export const advanceMarketEvents = (
   events: MarketEvent[],
   frequency: EventFrequency,
   now: number,
-  next: number
+  next: number,
+  hqCityId: string | null = null
 ): MarketEvent[] => {
   if (frequency === 'off') return events.length ? [] : events;
   let active = events.filter((e) => e.endHour > next);
@@ -1546,7 +1717,7 @@ export const advanceMarketEvents = (
   }
 
   const busyGroups = new Set(active.map((e) => MARKET_EVENT_GROUP[e.kind]));
-  const weights = marketEventWeights(ctx);
+  const weights = marketEventWeights(ctx, isFloodProneCity(hqCityId));
   const candidates = (Object.keys(weights) as MarketEventKind[]).filter(
     (k) => weights[k] > 0 && !busyGroups.has(MARKET_EVENT_GROUP[k])
   );
@@ -1556,7 +1727,7 @@ export const advanceMarketEvents = (
   let roll = Math.random() * total;
   for (const kind of candidates) {
     roll -= weights[kind];
-    if (roll <= 0) return [...active, createMarketEvent(kind, next, ctx)];
+    if (roll <= 0) return [...active, createMarketEvent(kind, next, ctx, hqCityId)];
   }
   return active;
 };
@@ -1643,6 +1814,12 @@ export const getLegTotalKm = (rental: ActiveRental): number =>
   (rental.routeKm ?? 0) + (rental.legExtraKm ?? 0);
 
 /** Short human-readable status for UI, e.g. "Driving to Sudirman CBD" */
+/** The phase as part of a sentence: only its first letter drops to lower case, so place names keep theirs */
+const phaseInSentence = (rental: ActiveRental): string => {
+  const phase = describeRentalPhase(rental);
+  return phase.charAt(0).toLowerCase() + phase.slice(1);
+};
+
 export const describeRentalPhase = (rental: ActiveRental): string => {
   const [from, to] = rental.destinationLabel.split('→').map((x) => x.trim());
   if (rental.pendingEvent || (rental.stoppedHoursLeft ?? 0) > 0) return 'Stopped by the roadside';
@@ -2034,7 +2211,7 @@ export const createTripEvent = (
     return {
       ...base,
       title: ev ? 'Battery flat' : 'Out of fuel',
-      message: `${vehicleName} ran out of ${unit} while ${describeRentalPhase(rental).toLowerCase()}.`,
+      message: `${vehicleName} ran out of ${unit} while ${phaseInSentence(rental)}.`,
       options,
     };
   }
@@ -2065,7 +2242,7 @@ export const createTripEvent = (
     return {
       ...base,
       title: 'Flat tire',
-      message: `${vehicleName} has a flat tire while ${describeRentalPhase(rental).toLowerCase()}.`,
+      message: `${vehicleName} has a flat tire while ${phaseInSentence(rental)}.`,
       options,
     };
   }
@@ -2095,7 +2272,7 @@ export const createTripEvent = (
     return {
       ...base,
       title: 'Engine overheating',
-      message: `${vehicleName} is overheating while ${describeRentalPhase(rental).toLowerCase()}.`,
+      message: `${vehicleName} is overheating while ${phaseInSentence(rental)}.`,
       options,
     };
   }
@@ -2128,7 +2305,7 @@ export const createTripEvent = (
       ...base,
       title: ev ? 'Battery warning' : 'Dead battery',
       message: ev
-        ? `${vehicleName} shows a battery system warning and loses power while ${describeRentalPhase(rental).toLowerCase()}.`
+        ? `${vehicleName} shows a battery system warning and loses power while ${phaseInSentence(rental)}.`
         : `${vehicleName} won't restart: the battery is dead.`,
       options,
     };
@@ -2613,12 +2790,14 @@ export const estimateTripEconomics = (
   const spec = getCatalogItem(vehicle.catalogId);
   if (!spec) return null;
   const terrain = hasTerrainPerk(spec, request);
-  const base = getTerrainAdjustedPayout(spec, request);
+  const base = applyFloodBonus(getTerrainAdjustedPayout(spec, request), spec, livery.flooded && !request.isCharityMission);
   const payout = applyOffColorCut(applySubsidizedPayoutCut(applyUsedPayoutCut(base, vehicle), vehicle), vehicle, livery);
-  const fuelCost = Math.round((request.distanceKm / spec.fuelConsumptionKmPerLiter) * prices[spec.fuelType]);
+  const fuelCost = Math.round(
+    (request.distanceKm / spec.fuelConsumptionKmPerLiter) * prices[spec.fuelType] * (getFuelPolicy(vehicle, spec) === 'ron92' ? RON92_PRICE_MULT : 1)
+  );
   // Condition lost ≈ km / 140 (× used-car wear); a service point costs about 2.2% of base cost
   const conditionLoss =
-    (request.distanceKm / 140) * getAgeMileageWearMultiplier(vehicle) * POWERTRAIN_WEAR_MULT[getPowertrainType(spec)] * (terrain ? TERRAIN_WEAR_MULT : 1);
+    (request.distanceKm / 140) * getAgeMileageWearMultiplier(vehicle) * POWERTRAIN_WEAR_MULT[getPowertrainType(spec)] * (terrain ? TERRAIN_WEAR_MULT : 1) * (isKnocking(vehicle, spec) ? KNOCK_WEAR_MULT : 1);
   const ageFactor = 1 + USED_SERVICE_COST_PER_YEAR * getPenaltyAgeYears(vehicle);
   const wearCost = Math.round(conditionLoss * getRoutineServiceBase(spec) * 0.022 * ageFactor * getMileageServiceMultiplier(getWearKm(vehicle)));
   return { payout, fuelCost, wearCost, netProfit: payout - fuelCost - wearCost };
@@ -2776,7 +2955,7 @@ export const advanceTreasury = (
 };
 
 /** Which ledger lines count as revenue and operating cost for the PT's PPh Badan */
-const OPEX_CATEGORIES: LedgerEntry['category'][] = ['maintenance', 'fuel', 'trip_event', 'tax', 'legal', 'repaint', 'fine', 'payroll'];
+const OPEX_CATEGORIES: LedgerEntry['category'][] = ['insurance', 'maintenance', 'fuel', 'trip_event', 'tax', 'legal', 'repaint', 'fine', 'payroll'];
 const toDailyFinance = (entries: LedgerEntry[]): Map<number, DailyFinance> => {
   const byDay = new Map<number, DailyFinance>();
   for (const e of entries) {
@@ -2986,7 +3165,8 @@ export const assignVehicleToRequest = (
     if (v.uid !== vehicleUid) return v;
     // A 4x4 on rough roads earns the terrain bonus
     const terrain = hasTerrainPerk(getCatalogItem(v.catalogId), request);
-    const rate = getTerrainAdjustedPayout(getCatalogItem(v.catalogId), request);
+    const spec = getCatalogItem(v.catalogId);
+    const rate = applyFloodBonus(getTerrainAdjustedPayout(spec, request), spec, livery.flooded && !request.isCharityMission);
     return {
           ...v,
           status: 'rented' as const,
@@ -2996,6 +3176,9 @@ export const assignVehicleToRequest = (
             payout: applyOffColorCut(applySubsidizedPayoutCut(applyUsedPayoutCut(rate, v), v), v, livery),
             ...(terrain ? { terrainBonus: true } : {}),
             ...(request.requires4x4 ? { requires4x4: true } : {}),
+            startCondition: v.condition,
+            ...(request.isHighlandRoute ? { highland: true } : {}),
+            ...(livery.flooded && isFloodVulnerable(spec) ? { floodRisk: true } : {}),
             ...(request.isSpecialCharter
               ? { isSpecialCharter: true, requiresIceOnly: request.requiresIceOnly, requiresManual: request.requiresManual, powertrainRule: request.powertrainRule, charterTheme: request.charterTheme, requiresNewUnit: request.requiresNewUnit, minListPrice: request.minListPrice, charterValue: request.offeredPayout }
               : {}),
@@ -3017,6 +3200,7 @@ export const AUTO_DISPATCH_WINDOW_SEC: [number, number] = [5, 10];
 const REAL_SECONDS_PER_GAME_HOUR = 1.5;
 
 export const DEFAULT_UPGRADES: UpgradesState = {
+  gpsTracker: false,
   autoDispatchLevel: 0,
   autoDispatchMode: 0,
   autoDispatchEnabled: false,
@@ -3129,6 +3313,10 @@ const pickAutoVehicle = (
   return best?.v ?? null;
 };
 
+/** Auto-dispatch won't gamble a low car without All Risk on flooded streets */
+const autoDispatchAvoids = (vehicle: OwnedVehicle, livery: Livery): boolean =>
+  Boolean(livery.flooded) && isFloodVulnerable(getCatalogItem(vehicle.catalogId)) && getInsurance(vehicle) !== 'all_risk';
+
 /**
  * Auto-dispatch: sends queued picks whose reaction window has passed, then queues picks for
  * bookings that have none. The window lets the player reject a pick or dispatch by hand first.
@@ -3162,7 +3350,7 @@ export const runAutoDispatch = (
     if (pick && now >= pick.dispatchAtHour) {
       const vehicle = nextFleet.find((v) => v.uid === pick.vehicleUid);
       const { cond, fuel } = levelThresholds(pick.level);
-      if (vehicle && !vehicle.reservedForManual && !(req.isSpecialCharter && level < 2) && canFulfillRequest(vehicle, req, livery, cond, fuel)) {
+      if (vehicle && !vehicle.reservedForManual && !autoDispatchAvoids(vehicle, livery) && !(req.isSpecialCharter && level < 2) && canFulfillRequest(vehicle, req, livery, cond, fuel)) {
         nextFleet = assignVehicleToRequest(nextFleet, req, pick.vehicleUid, now, livery, true);
         continue; // booking is taken
       }
@@ -3188,7 +3376,7 @@ export const runAutoDispatch = (
     if (req.autoDispatch || req.autoDispatchRejected || req.isCharityMission) continue;
     // The basic dispatcher is not trusted with charter contracts
     if (req.isSpecialCharter && level < 2) continue;
-    const idle = nextFleet.filter((v) => v.status === 'idle' && !v.reservedForManual && !reserved.has(v.uid));
+    const idle = nextFleet.filter((v) => v.status === 'idle' && !v.reservedForManual && !reserved.has(v.uid) && !autoDispatchAvoids(v, livery));
     const vehicle = pickAutoVehicle(level, req, idle, upgrades.allowAutoClassUpgrade, prices, livery, fuelMult, upgrades.classUpgradeMinRateRatio ?? 0.75);
     if (!vehicle) continue;
     const spec = getCatalogItem(vehicle.catalogId)!;
@@ -3703,7 +3891,10 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
   const spawnedEventUids: string[] = [];
   const preNotes: string[] = [];
   const autoResolveUids: string[] = [];
-  const market = getMarketModifiers(state.marketEvents);
+  const localEvents = getLocalEvents(state.marketEvents ?? [], state.hqCityId);
+  const market = getMarketModifiers(localEvents);
+  const totalLosses: OwnedVehicle[] = [];
+  let incidentNeedsAttention = false;
   const upg: UpgradesState = { ...DEFAULT_UPGRADES, ...state.upgrades };
   const mechanicRefuel = upg.inHouseMechanicLevel > 0 && upg.autoRefuelEnabled;
   const fuelPricesNow = getFuelPrices(state.marketEvents);
@@ -3720,6 +3911,16 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
     if (vehicle.status === 'maintenance' && vehicle.maintenanceRemainingHours !== undefined) {
       const remaining = vehicle.maintenanceRemainingHours - deltaHours;
       if (remaining <= 0) {
+        const name = `${spec ? `${spec.brand} ${spec.model}` : ''} (${vehicle.plateNumber})`;
+        if (vehicle.repoHold) {
+          if (vehicle.repoHold.totalLoss) {
+            totalLosses.push(vehicle);
+            return vehicle;
+          }
+          preNotes.push(`Recovered: ${name} is back in the garage after the rental scam.`);
+        } else if (vehicle.repairHold) {
+          preNotes.push(`${vehicle.repairHold === 'flood' ? 'Engine' : 'Body'} repair finished: ${name} is back in the garage.`);
+        }
         if (vehicle.overhaulPending) {
           const car = `${spec ? `${spec.brand} ${spec.model}` : ''} (${vehicle.plateNumber})`;
           preNotes.push(
@@ -3732,12 +3933,18 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
           preNotes.push(`Restoration finished: ${spec ? `${spec.brand} ${spec.model}` : ''} (${vehicle.plateNumber}) no longer counts as used.`);
         }
         // A Samsat queue, a respray and a restoration are paperwork, paint and trim, not a repair
-        const noRepair = Boolean(vehicle.samsatHold || vehicle.resprayHold || vehicle.restorationPending);
+        const noRepair = Boolean(vehicle.samsatHold || vehicle.resprayHold || vehicle.restorationPending || vehicle.repairHold || vehicle.repoHold);
         const done = vehicle.overhaulPending ? finishOverhaul(vehicle) : vehicle.restorationPending ? finishRestoration(vehicle) : vehicle;
         return {
           ...done,
           status: 'idle',
-          condition: noRepair ? vehicle.condition : 100,
+          // A body repair gives back what the crash took; a recovered car comes back rougher
+          condition: noRepair
+            ? Math.min(100, Math.max(5, vehicle.condition + (vehicle.repairRestore ?? 0) - (vehicle.repoHold?.wear ?? 0)))
+            : 100,
+          repairHold: undefined,
+          repairRestore: undefined,
+          repoHold: undefined,
           maintenanceRemainingHours: undefined,
           maintenanceInHouse: undefined,
           samsatHold: undefined,
@@ -3784,9 +3991,55 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
         getAgeMileageWearMultiplier(vehicle) *
         POWERTRAIN_WEAR_MULT[getPowertrainType(spec)] *
         (rental.isCharityMission ? getCharityWearMult(rental.charityTier ?? 'regional') : 1) *
-        (rental.terrainBonus ? TERRAIN_WEAR_MULT : 1);
+        (rental.terrainBonus ? TERRAIN_WEAR_MULT : 1) *
+        (isKnocking(vehicle, spec) ? KNOCK_WEAR_MULT : 1);
       const conditionLoss = (kmThisTick / 140) * wearMultiplier;
-      const nextCondition = Math.max(5, Number((vehicle.condition - conditionLoss).toFixed(2)));
+      let nextCondition = Math.max(5, Number((vehicle.condition - conditionLoss).toFixed(2)));
+
+      // Accidents, flood water and bad fuel strike while the car is moving
+      let trip = step.rental;
+      if (kmThisTick > 0) {
+        const car = `${spec.brand} ${spec.model} (${vehicle.plateNumber})`;
+        const bill = (idPart: string, category: LedgerEntry['category'], description: string, amount: number) => {
+          cash -= amount;
+          newLedgerEntries.push({ id: `led-${idPart}-${Date.now()}-${vehicle.uid}`, day: currentDay, type: 'expense', category, description, amount });
+        };
+        const report = (text: string) => {
+          preNotes.push(`${vehicle.plateNumber}: ${text}`);
+          trip = { ...trip, incidentAlert: text };
+          incidentNeedsAttention = true;
+        };
+
+        if (trip.floodRisk) {
+          trip = { ...trip, floodRisk: undefined };
+          if (Math.random() < WATER_HAMMER_CHANCE) {
+            const hit = applyWaterHammer(vehicle, spec, trip);
+            bill('flood', 'maintenance', hit.ledger, hit.cost);
+            trip = hit.rental;
+            report(hit.notice);
+          }
+        }
+
+        const rushHour = getTrafficFactor(nextHours) < 0.45;
+        const highland = city.terrainType === 'rural_highland' || Boolean(trip.highland);
+        if (
+          !rental.isCharityMission &&
+          trip.repairDue?.bodyHours === undefined &&
+          Math.random() < 1 - Math.pow(1 - getCollisionChancePerKm(rental.startCondition ?? vehicle.condition, rushHour, highland), kmThisTick)
+        ) {
+          const hit = applyCollision(vehicle, spec, trip, nextCondition);
+          nextCondition = hit.condition;
+          bill('crash', 'maintenance', hit.ledger, hit.cost);
+          trip = hit.rental;
+          report(hit.notice);
+        }
+
+        if (isKnocking(vehicle, spec) && Math.random() < 1 - Math.pow(1 - FOULING_CHANCE_PER_KM, kmThisTick)) {
+          const cost = rollIdr(FOULING_COST_IDR);
+          bill('fouling', 'maintenance', `Injector and fuel pump fouled by RON 90: ${car}`, cost);
+          preNotes.push(`${vehicle.plateNumber}: engine knocking on RON 90 fouled the injectors. Repair cost Rp ${cost.toLocaleString('id-ID')}.`);
+        }
+      }
 
       // Fuel/charge burn from catalog km/L (km/kWh) and tank/battery capacity
       const litersUsed = kmThisTick / spec.fuelConsumptionKmPerLiter;
@@ -3805,6 +4058,19 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
       // Customer arrived back at the pickup hub: contract complete
       if (step.completed) {
         const vip = rental.vip;
+        // The renter who never brings it back: no rent, and the car has to be hunted down
+        if (!trip.repairDue && !rental.charterBreached && Math.random() < getScamChance(spec, rental)) {
+          const pawned = pawnVehicle(vehicle, spec, rental.customerName, upg);
+          preNotes.push(pawned.notice);
+          incidentNeedsAttention = true;
+          return {
+            ...pawned.vehicle,
+            odometerKm: nextOdometer,
+            inreyenRemainingKm: wearInreyen(vehicle, kmThisTick),
+            condition: nextCondition,
+            fuelLevel: nextFuelLevel,
+          };
+        }
         if (rental.isCharityMission) {
           // Unpaid, but the whole country notices: a large reputation gain, no ledger income
           const viral = rental.charityRewardType === 'viral_csr';
@@ -3881,15 +4147,24 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
           }
         }
 
+        const due = trip.repairDue;
         return {
           ...vehicle,
-          status: 'idle',
+          ...(due
+            ? {
+                status: 'maintenance' as const,
+                maintenanceRemainingHours: Math.max(due.bodyHours ?? 0, due.floodHours ?? 0),
+                maintenanceInHouse: undefined,
+                repairHold: due.floodHours ? ('flood' as const) : ('body' as const),
+                repairRestore: due.restore,
+              }
+            : { status: 'idle' as const }),
           odometerKm: nextOdometer,
           inreyenRemainingKm: wearInreyen(vehicle, kmThisTick),
           condition: nextCondition,
           fuelLevel: fuelAfterTrip,
           subsidizedShare: shareAfterTrip,
-          fuelGrade: undefined,
+          fuelGrade: keepFuelPolicy(vehicle.fuelGrade),
           activeRental: undefined,
         };
       }
@@ -3908,7 +4183,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
         inreyenRemainingKm: wearInreyen(vehicle, kmThisTick),
         condition: nextCondition,
         fuelLevel: nextFuelLevel,
-        activeRental: { ...step.rental, alertMessage: lowConditionWarning ?? step.rental.policeAlert },
+        activeRental: { ...trip, alertMessage: trip.incidentAlert ?? lowConditionWarning ?? trip.policeAlert },
       };
 
       // Roll interactive events: road trouble only while driving a leg, extensions only on hire
@@ -3975,6 +4250,45 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
 
     return vehicle;
   });
+
+  // Cars never found: insurance pays most of the list price, settling any loan on the car first
+  let carriedLoans: VehicleLoan[] = state.loans;
+  for (const lost of totalLosses) {
+    const spec = getCatalogItem(lost.catalogId);
+    updatedFleet = updatedFleet.filter((v) => v.uid !== lost.uid);
+    if (!spec) continue;
+    const car = `${spec.brand} ${spec.model} (${lost.plateNumber})`;
+    const payout = getTotalLossPayout(spec);
+    const loan = carriedLoans.find((l) => l.id === lost.loanId || l.vehicleUid === lost.uid);
+    cash += payout;
+    newLedgerEntries.push({ id: `led-loss-${Date.now()}-${lost.uid}`, day: currentDay, type: 'income', category: 'insurance', description: `Total loss insurance payout: ${car}`, amount: payout });
+    if (loan) {
+      const owed = loan.remainingPrincipal ?? calculateLoanPayoff(loan);
+      cash -= owed;
+      newLedgerEntries.push({ id: `led-losspay-${Date.now()}-${lost.uid}`, day: currentDay, type: 'expense', category: 'loan_settlement', description: `Loan settled from insurance: ${car}`, amount: owed });
+      carriedLoans = carriedLoans.filter((l) => l !== loan);
+    }
+    preNotes.push(`${car} was never found. Insurance paid Rp ${payout.toLocaleString('id-ID')}.`);
+    incidentNeedsAttention = true;
+  }
+
+  // All Risk renews every year while there is cash for it, otherwise the car drops back to TLO
+  if (currentDay > prevDay) {
+    updatedFleet = updatedFleet.map((v) => {
+      if (v.insuranceType !== 'all_risk' || currentDay < (v.insurancePaidUntilDay ?? 0)) return v;
+      const spec = getCatalogItem(v.catalogId);
+      if (!spec) return v;
+      const premium = getAllRiskPremium(spec);
+      if (cash < premium) {
+        preNotes.push(`${v.plateNumber}: not enough cash to renew All Risk. The car is back on TLO.`);
+        return { ...v, insuranceType: 'tlo' as const };
+      }
+      cash -= premium;
+      newLedgerEntries.push({ id: `led-premium-${Date.now()}-${v.uid}`, day: currentDay, type: 'expense', category: 'insurance', description: `All Risk annual renewal: ${spec.brand} ${spec.model} (${v.plateNumber})`, amount: premium });
+      return { ...v, insurancePaidUntilDay: currentDay + DAYS_PER_YEAR };
+    });
+  }
+  if (incidentNeedsAttention) newEventSpawned = true;
 
   // 1b. Automation that answers trip events before the player sees them
   const autoLevel = getActiveAutoLevel(upg);
@@ -4232,9 +4546,9 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
   }
 
   // 2. Process Monthly Loan Installments when crossing a new in-game day
-  let updatedLoans: VehicleLoan[] = state.loans;
-  if (currentDay > prevDay && state.loans.length > 0) {
-    updatedLoans = state.loans
+  let updatedLoans: VehicleLoan[] = carriedLoans;
+  if (currentDay > prevDay && carriedLoans.length > 0) {
+    updatedLoans = carriedLoans
       .map((loan) => {
         if (currentDay >= loan.nextDueDay && loan.monthsRemaining > 0) {
           cash -= loan.monthlyInstallment;
@@ -4482,10 +4796,11 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
   // 4. Seasonal / market events: expire finished ones, maybe start a new one
   const usedListings = advanceUsedListings(state.usedListings ?? [], prevHours, nextHours, hqCityId);
   const marketEvents = advanceMarketEvents(
-    state.marketEvents ?? [],
+    localEvents,
     state.eventFrequency ?? 'normal',
     prevHours,
-    nextHours
+    nextHours,
+    hqCityId
   );
 
   let nextState: GameState = {

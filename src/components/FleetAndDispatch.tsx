@@ -31,6 +31,11 @@ import {
   getServiceCostMultiplier,
   MUTASI_FEE_IDR,
   getTerrainAdjustedPayout,
+  applyFloodBonus,
+  getFloodPayoutMult,
+  getFuelPolicy,
+  getInsurance,
+  isFloodVulnerable,
   hasTerrainPerk,
   applySubsidizedPayoutCut,
   applyUsedPayoutCut,
@@ -72,6 +77,9 @@ import {
   requestDailyRate,
 } from '../engine/simulation';
 import { formatDuration, formatUnit } from '../utils/time';
+import { VehicleProtection } from './VehicleProtection';
+import { FLOOD_PAYOUT_MULT } from '../data/legalConfig';
+import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 import { ColorSwatch } from './ColorSwatch';
 import type { OverhaulTier, OwnedVehicle, RentalRequest } from '../types/game';
@@ -120,7 +128,7 @@ export const FleetAndDispatch: React.FC = () => {
   const upgrades = useGameStore((s) => s.upgrades);
   const legalEntity = useGameStore((s) => s.legalEntity);
   const requests = useGameStore((s) => s.requests);
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const marketEvents = useGameStore((s) => s.marketEvents);
   const fuelPrices = useMemo(() => getFuelPrices(marketEvents), [marketEvents]);
   const assignRental = useGameStore((s) => s.assignRental);
@@ -156,7 +164,9 @@ export const FleetAndDispatch: React.FC = () => {
   const toolbarVisible = fleet.length >= GARAGE_TOOLBAR_MIN_CARS;
   const activePrefs = toolbarVisible ? prefs : DEFAULT_GARAGE_PREFS;
   const view = toolbarVisible ? resolveView(prefs, fleet.length) : 'cards';
-  const livery = getLivery({ companyColor, legalEntity });
+  const floodEvents = useGameStore((s) => s.marketEvents);
+  const floodCity = useGameStore((s) => s.hqCityId);
+  const livery = getLivery({ companyColor, legalEntity, marketEvents: floodEvents, hqCityId: floodCity });
   const visibleFleet = toolbarVisible ? applyGaragePrefs(fleet, activePrefs) : fleet;
 
   /** Idle vehicles that can take a request: exact class first, then free upgrades (smallest step up first) */
@@ -402,7 +412,7 @@ export const FleetAndDispatch: React.FC = () => {
                 const refuel = calculateRefuelQuote(vehicle, spec, fuelPrices)!;
                 const tankKind = getTankKind(vehicle);
                 const subProfile = getSubsidizedProfile(spec);
-                const subsidizedQuote = canUseSubsidizedFuel(spec) ? calculateRefuelQuote(vehicle, spec, fuelPrices, true)! : null;
+                const subsidizedQuote = canUseSubsidizedFuel(spec) && getFuelPolicy(vehicle, spec) !== 'ron92' ? calculateRefuelQuote(vehicle, spec, fuelPrices, true)! : null;
                 const priceChangePct = Math.round((refuel.priceVsBase - 1) * 100);
                 const refuelCost = refuel.cost;
                 const isEv = refuel.unit === 'kWh';
@@ -568,7 +578,9 @@ export const FleetAndDispatch: React.FC = () => {
                               : vehicle.activeRental?.autoDispatched
                                 ? t('On Trip · Auto')
                                 : t('On Trip')
-                            : t('In Service')}
+                            : vehicle.repoHold
+                              ? t(`Missing / Repo (${Math.ceil(vehicle.maintenanceRemainingHours ?? 0)}h)`)
+                              : t('In Service')}
                       </span>
                     </div>
 
@@ -619,6 +631,8 @@ export const FleetAndDispatch: React.FC = () => {
                       </div>
                     </div>
 
+                    <VehicleProtection vehicle={vehicle} spec={spec} />
+
                     {/* Active Rental Progress */}
                     {vehicle.status === 'rented' && vehicle.activeRental && (
                       <div className="mt-3 rounded-lg border border-sky-500/20 bg-sky-950/30 p-3 text-xs">
@@ -626,7 +640,7 @@ export const FleetAndDispatch: React.FC = () => {
                           <span className="flex items-center gap-1.5">
                             <Navigation className="h-3.5 w-3.5 text-sky-400" />
                             <NoTranslate>{vehicle.activeRental.customerName}</NoTranslate> —{' '}
-                            {vehicle.activeRental.destinationLabel}
+                            {t(vehicle.activeRental.destinationLabel)}
                           </span>
                           <span className="text-emerald-300">
                             +<NoTranslate>{formatIDR(vehicle.activeRental.payout)}</NoTranslate>
@@ -661,7 +675,7 @@ export const FleetAndDispatch: React.FC = () => {
                           <div className="mt-2 flex items-center justify-between gap-2 rounded bg-amber-500/15 px-2.5 py-1.5 text-amber-300">
                             <span className="flex items-center gap-1.5">
                               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                              {vehicle.activeRental.alertMessage}
+                              {t(vehicle.activeRental.alertMessage)}
                             </span>
                             <button
                               onClick={() => clearVehicleAlert(vehicle.uid)}
@@ -705,7 +719,7 @@ export const FleetAndDispatch: React.FC = () => {
                       <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
                         <Wrench className="h-3.5 w-3.5 animate-pulse" />
                         <span>
-                          {vehicle.restorationPending ? t('Restoration in progress —') : vehicle.overhaulPending ? (vehicle.overhaulPending === 'half' ? t('Half overhaul in progress —') : t('Full overhaul in progress —')) : vehicle.resprayHold ? t('Paint booth and STNK colour update —') : t('Workshop service in progress —')}{' '}
+                          {vehicle.repoHold ? (vehicle.repoHold.tracked ? t('GPS located it, police recovery —') : t('Pawned by the renter, searching —')) : vehicle.repairHold === 'flood' ? t('Flood engine repair —') : vehicle.repairHold === 'body' ? t('Collision body repair —') : vehicle.restorationPending ? t('Restoration in progress —') : vehicle.overhaulPending ? (vehicle.overhaulPending === 'half' ? t('Half overhaul in progress —') : t('Full overhaul in progress —')) : vehicle.resprayHold ? t('Paint booth and STNK colour update —') : t('Workshop service in progress —')}{' '}
                           <strong>{formatDuration(vehicle.maintenanceRemainingHours ?? 0)}</strong>{vehicle.maintenanceInHouse ? t(' (in-house bay)') : ''}{' '}{t('until ready')}
                         </span>
                       </div>
@@ -994,7 +1008,7 @@ export const FleetAndDispatch: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="font-semibold text-slate-100"><NoTranslate>{req.customerName}</NoTranslate></p>
-                        <p className="mt-0.5 text-xs text-slate-400">{req.destinationLabel}</p>
+                        <p className="mt-0.5 text-xs text-slate-400">{t(req.destinationLabel)}</p>
                       </div>
                       <button
                         onClick={() => dismissRequest(req.id)}
@@ -1136,7 +1150,14 @@ export const FleetAndDispatch: React.FC = () => {
                         // Show what the currently selected unit would actually earn
                         const selected = eligible.find((v) => v.uid === selectedUid);
                         const terrain = hasTerrainPerk(selected ? getCatalogItem(selected.catalogId) : undefined, req);
-                        const base = getTerrainAdjustedPayout(selected ? getCatalogItem(selected.catalogId) : undefined, req);
+                        const selectedSpec = selected ? getCatalogItem(selected.catalogId) : undefined;
+                        const floodedBooking = livery.flooded && !req.isCharityMission;
+                        const base = applyFloodBonus(getTerrainAdjustedPayout(selectedSpec, req), selectedSpec, floodedBooking);
+                        const floodTag = getFloodPayoutMult(selectedSpec, floodedBooking) > 1 ? (
+                          <span className="ml-1.5 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                            <NoTranslate>+{Math.round((FLOOD_PAYOUT_MULT - 1) * 100)}%</NoTranslate> {t('Flood bonus')}
+                          </span>
+                        ) : null;
                         const effective = selected
                           ? applyOffColorCut(applySubsidizedPayoutCut(applyUsedPayoutCut(base, selected), selected), selected, livery)
                           : req.offeredPayout;
@@ -1168,6 +1189,7 @@ export const FleetAndDispatch: React.FC = () => {
                           <span className="font-semibold text-emerald-400">
                             <NoTranslate>{formatIDR(effective)}</NoTranslate>
                             {terrainTag}
+                            {floodTag}
                           </span>
                         );
                       })()}
@@ -1263,6 +1285,17 @@ export const FleetAndDispatch: React.FC = () => {
                         <NoTranslate>{best.vehicle.plateNumber}</NoTranslate> · {best.reason.split(' · ').map((part) => t(part)).join(' · ')}
                       </p>
                     )}
+
+                    {(() => {
+                      const selected = eligible.find((v) => v.uid === selectedUid);
+                      if (!livery.flooded || !selected || !isFloodVulnerable(getCatalogItem(selected.catalogId))) return null;
+                      return (
+                        <p className="mt-2 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-sky-100">
+                          <strong>{t('Flood risk.')}</strong> {t('This low car may take water into the engine: a costly repair and days in the workshop.')}{' '}
+                          {getInsurance(selected) === 'all_risk' ? t('All Risk covers most of it.') : t('TLO covers none of it.')}
+                        </p>
+                      );
+                    })()}
 
                     {(() => {
                       // Will the tank last? A car that runs dry mid-trip causes a roadside event.

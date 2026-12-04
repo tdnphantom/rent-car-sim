@@ -35,7 +35,9 @@ export const NextActionBar: React.FC<{ onNavigate: (tab: TipsTab) => void }> = (
 
   const decisions = fleet.filter((v) => v.activeRental?.pendingEvent).length;
   const idle = fleet.filter((v) => v.status === 'idle');
-  const livery = getLivery({ companyColor, legalEntity });
+  const floodEvents = useGameStore((s) => s.marketEvents);
+  const floodCity = useGameStore((s) => s.hqCityId);
+  const livery = getLivery({ companyColor, legalEntity, marketEvents: floodEvents, hqCityId: floodCity });
   const servable = requests.filter((r) => idle.some((v) => canFulfillRequest(v, r, livery)));
   const lowFuel = idle.filter((v) => v.fuelLevel < 30);
   const worn = idle.filter((v) => v.condition < 40);

@@ -325,3 +325,48 @@ export const INVESTMENT_TIERS: Record<LegalEntityType, InvestmentTierSpec> = {
     allowFixedIncomeFund: true,
   },
 };
+
+/* ── Operational risks and fleet protection ── */
+/** Annual All Risk premium as a share of the car's list price. TLO comes with ownership. */
+export const ALL_RISK_PREMIUM_RATE = 0.035;
+/** The player's own share of an All Risk body repair */
+export const ALL_RISK_DEDUCTIBLE_IDR = 500_000;
+export const ALL_RISK_FLOOD_COVER = 0.7;
+/** Collision chance per km driven, before multipliers (about 1% on a 140 km trip) */
+export const COLLISION_CHANCE_PER_KM = 0.00008;
+export const COLLISION_RUSH_HOUR_MULT = 1.8;
+export const COLLISION_HIGHLAND_MULT = 1.5;
+export const COLLISION_WORN_MULT = 1.6;
+export const COLLISION_WORN_BELOW = 60;
+export const COLLISION_CONDITION_LOSS: [number, number] = [25, 45];
+export const COLLISION_REPAIR_SHARE: [number, number] = [0.04, 0.08];
+export const COLLISION_REPAIR_HOURS: [number, number] = [24, 48];
+
+export const FLOOD_CITY_IDS = ['jakarta', 'semarang', 'surabaya'];
+export const FLOOD_PAYOUT_MULT = 1.25;
+/** Chance a low car sent out during a flood takes water into the engine */
+export const WATER_HAMMER_CHANCE = 0.12;
+export const WATER_HAMMER_COST_IDR: [number, number] = [15_000_000, 35_000_000];
+export const WATER_HAMMER_HOURS = 72;
+
+/** Rental scam / pawning, rolled when a rental of 2 days or more ends */
+export const SCAM_BASE_CHANCE = 0.006;
+export const SCAM_CATEGORY_MULT: Record<string, number> = { mpv: 1.5, suv: 1.5, luxury: 2 };
+export const SCAM_MIN_HOURS = 48;
+export const SCAM_RECOVERY_HOURS: [number, number] = [120, 240];
+export const SCAM_WEAR = 35;
+/** Share of untracked cars never found; insurance then pays this share of the list price */
+export const SCAM_UNRECOVERED_CHANCE = 0.15;
+export const SCAM_TOTAL_LOSS_PAYOUT_SHARE = 0.85;
+export const GPS_RECOVERY_HOURS = 24;
+export const GPS_LAWYER_RECOVERY_HOURS = 12;
+export const GPS_WEAR = 5;
+export const GPS_TRACKER_PRICE_IDR: Record<LegalEntityType, number> = { personal: 18_000_000, cv: 18_000_000, pt: 35_000_000 };
+
+/** Premium and large cars are built for RON 92 or better */
+export const HIGH_COMPRESSION_MIN_PRICE_IDR = 350_000_000;
+export const RON92_PRICE_MULT = 1.15;
+export const KNOCK_WEAR_MULT = 1.4;
+/** Injector or fuel-pump fouling chance per km while knocking */
+export const FOULING_CHANCE_PER_KM = 0.00006;
+export const FOULING_COST_IDR: [number, number] = [2_500_000, 8_000_000];

@@ -90,6 +90,7 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       body: (
         <>
           <p><Rich>{t('The game has its own clock. **Pause** stops everything, and **½x, 1x, 2x, 4x** run it faster or slower. At 1x, one game hour passes every 1.5 seconds.')}</Rich></p>
+          <p><Rich>{t('In a hurry? Tap **4x** **three times in a row** (or press the **3** key three times) to reach **12x**. One more tap brings you back to **4x**.')}</Rich></p>
           <p><Rich>{t('Tip: press **Space** to pause or resume quickly. Pause whenever you want to think.')}</Rich></p>
         </>
       ),
@@ -237,6 +238,21 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       ),
     },
     {
+      id: 'protection',
+      target: 'fleet-card',
+      tab: 'garage',
+      title: t('Protect your cars'),
+      body: (
+        <>
+          <p><Rich>{t('Every car comes with **TLO** insurance. Switch a car to **All Risk** (about **3,5%** of its new price per year, renewed by itself) and a collision costs you only **Rp 500 ribu**. With TLO you pay the whole body repair (**4–8%** of the price).')}</Rich></p>
+          <p><Rich>{t('Accidents are likelier in **rush hour**, on **rural or highland** roads and with a car below **60%** condition. The car finishes the trip, then spends **1–2 days** in the workshop, which gives back the condition the crash took.')}</Rich></p>
+          <p><Rich>{t('Petrol cars let you pick **RON 90** or **RON 92+**. **RON 92+** costs **15%** more at every refuel and is the default for **SUV, 4x4, Luxury** and cars from **Rp 350 juta**. On RON 90 those engines **knock**: **40%** faster wear and now and then a fouled injector (**Rp 2,5–8 juta**).')}</Rich></p>
+          <p><Rich>{t('In **Jakarta, Semarang and Surabaya**, a **Banjir** can last **2–4 days**. **SUV and 4x4** bookings then pay **25%** more, but a petrol or diesel **LCGC or City Car** sent out risks **water-hammer**: **Rp 15–35 juta** and **3 days** in the workshop. All Risk covers **70%** of it, TLO nothing. Auto-dispatch keeps low cars without All Risk at home.')}</Rich></p>
+          <p><Rich>{t('A rental of **2 days or more** carries a small risk (higher for **MPV, SUV and Luxury**) that the renter **pawns the car**: no rent, **5–10 days** missing and **35%** condition lost, or never found and insurance pays **85%** of its new price. The **GPS Tracker & Kill-Switch** in Upgrades (**Rp 18 juta**, PT **Rp 35 juta**) brings it back in **24 hours** (**12** with a Corporate Lawyer) with only **5%** wear.')}</Rich></p>
+        </>
+      ),
+    },
+    {
       id: 'request',
       target: 'request-card',
       tab: 'garage',
@@ -304,6 +320,7 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
           <p><Rich>{t('**Car Visuals** (the car icon beside the language switch) shows or hides the car drawings on Dealership and Garage cards.')}</Rich></p>
           <p><Rich>{t('**Save** stores your game in your account (it also does this every minute). **Help** reopens this tour, **EN | ID** switches the language (English or Bahasa Indonesia), and the sun/moon switches **light and dark mode**. The **menu** button holds Settings, your company name, colour and **HQ relocation**, save files, starting a new game and signing out.')}</Rich></p>
           <p><Rich>{t('The server admin may post a **notice** at the top of the screen. Before **maintenance**, the game pauses, saves to your account and signs you out; sign in again once it is over.')}</Rich></p>
+          <p><Rich>{t('Got an idea, found a bug, or think something is unfair? Press **Feedback** next to **Help** (on a phone it is in the **menu**) and write to the game owner. Your account name and a snapshot of your company go with it. You can send one message every **2 minutes**.')}</Rich></p>
         </>
       ),
     },
@@ -433,6 +450,7 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({ open, activeTab, setActi
   useEffect(() => {
     if (!open) return;
     scrolledFor.current = null;
+    cardRef.current?.scrollTo(0, 0);
     if (step.tab && step.tab !== activeTab) setActiveTab(step.tab);
     step.onEnter?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -548,6 +566,9 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({ open, activeTab, setActi
     cardLeft = Math.min(Math.max(12, hole.left), view.w - cardW - 12);
   }
 
+  // A long step on a small screen scrolls inside the card, so its title and buttons stay reachable
+  cardTop = Math.max(12, cardTop);
+
   const dim = 'fixed bg-black/60 z-[1100]';
 
   return createPortal(
@@ -573,8 +594,8 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({ open, activeTab, setActi
         role="dialog"
         aria-modal="false"
         aria-label={t('Guided tour')}
-        className="fixed z-[1110] rounded-xl border border-slate-600 bg-slate-900 p-4 shadow-2xl shadow-black/60"
-        style={{ top: cardTop, left: cardLeft, width: cardW }}
+        className="fixed z-[1110] overflow-y-auto overscroll-contain rounded-xl border border-slate-600 bg-slate-900 p-4 shadow-2xl shadow-black/60"
+        style={{ top: cardTop, left: cardLeft, width: cardW, maxHeight: view.h - 24 }}
       >
         <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-sky-400">
           <span>

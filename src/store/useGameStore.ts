@@ -1,5 +1,5 @@
 import {
-  FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
+  DAYS_PER_YEAR, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
@@ -57,6 +57,13 @@ import {
   canServeVip,
   canSubstituteVip,
   createVipRental,
+  getAllRiskPremium,
+  getInsurance,
+  hasFuelPolicy,
+  isFloodProneCity,
+  isFloodVulnerable,
+  getSubsidizedShare,
+  keepFuelPolicy,
   ownsQualifiedVipCar,
   createCharityRequest,
   CHARITY_VOLUNTEER_MIN_REPUTATION,
@@ -96,7 +103,16 @@ import {
   getCurrentDay,
   getFuelPrices,
   resolveTripEvent,
+  applyCollision,
+  applyWaterHammer,
+  createTripEvent,
+  pawnVehicle,
+  estimateLawsuitSettlement,
+  getLegalTier,
+  LAWSUIT_DECISION_HOURS,
+  VIRAL_BOOST_DAYS,
 } from '../engine/simulation';
+import { CHEAT_CASH, resetMoneyCheats, useCheatStore } from './useCheatStore';
 import type {
   DailyFinance,
   DepositoPosition,
@@ -117,7 +133,10 @@ import type {
   CashLoan,
   VehicleLoan,
   LedgerEntry,
+  FuelGradePolicy,
   MarketEventKind,
+  LegalEntityType,
+  TripEventKind,
 } from '../types/game';
 
 export const INITIAL_CASH_IDR = 100_000_000;
@@ -135,6 +154,8 @@ export interface SaleQuote {
 }
 
 const VALID_SPEEDS: GameSpeed[] = [0, 0.5, 1, 2, 4, 12];
+/** Merged speeds (8x, 24x) never survive a reload: the buttons come back apart, on 4x */
+const isMergedSpeed = (speed: unknown): boolean => speed === 8 || speed === 24;
 /** Presses of the 4x button in a row that turn it into 12x */
 const TURBO_PRESSES = 3;
 const VALID_FREQUENCIES: EventFrequency[] = ['off', 'rare', 'normal', 'often'];
@@ -172,12 +193,16 @@ function createDebouncedLocalStorage(delayMs = 1000) {
   };
 }
 
+export type CheatIncident = 'collision' | 'water_hammer' | 'scam' | TripEventKind;
+
 interface GameActions {
   setSpeed: (speed: GameSpeed) => void;
   /** The 4x button: the third press in a row switches to 12x, one more goes back to 4x */
   pressFastSpeed: () => void;
   /** Presses of the 4x button so far (not saved) */
   fastSpeedPresses: number;
+  /** Merges the fast button with 2x: 4x becomes 8x, 12x becomes 24x. Any other speed ends it */
+  mergeSpeeds: () => void;
   tick: (hoursStep?: number) => void;
   buyVehicleCash: (catalogId: string) => ActionResult;
   buyVehicleInstallment: (
@@ -259,6 +284,10 @@ interface GameActions {
   /** Services every idle car below the given condition (free in-house bays first) */
   serviceAllBelow: (belowPercent: number) => ActionResult & { count?: number; total?: number; skipped?: number };
   clearVehicleAlert: (vehicleUid: string) => void;
+  /** Switches between TLO and All Risk; All Risk bills a year's premium unless one is still running */
+  toggleVehicleInsurance: (vehicleUid: string) => ActionResult & { charged?: number };
+  setVehicleFuelGrade: (vehicleUid: string, grade: FuelGradePolicy) => ActionResult;
+  buyGpsTracker: () => ActionResult;
   setAutoPauseOnEvents: (enabled: boolean) => void;
   /** 'off' also ends any seasonal events currently running */
   setEventFrequency: (frequency: EventFrequency) => void;
@@ -267,6 +296,22 @@ interface GameActions {
   sellVehicle: (vehicleUid: string) => ActionResult & { netProceeds?: number };
   /** Superuser cheat tools. Gated in the UI only: the game itself runs in the browser. */
   cheatAddCash: (amount: number) => void;
+  cheatSetCash: (amount: number) => void;
+  cheatSetInfiniteMoney: (on: boolean) => void;
+  cheatSetFreeEverything: (on: boolean) => void;
+  cheatEditVehicle: (vehicleUid: string, patch: Partial<Pick<OwnedVehicle, 'condition' | 'fuelLevel' | 'odometerKm'>>) => ActionResult;
+  cheatSetTaxOverdue: (vehicleUid: string, overdue: boolean) => ActionResult;
+  cheatIncident: (vehicleUid: string, kind: CheatIncident) => ActionResult;
+  cheatFinishWorkshop: () => number;
+  cheatFinishTrips: () => number;
+  cheatMaxUpgrades: () => void;
+  cheatResetUpgrades: () => void;
+  cheatSetEntity: (entity: LegalEntityType) => void;
+  cheatSpawnLawsuit: () => void;
+  cheatClearLawsuits: () => void;
+  cheatSetPublicity: (mood: 'scandal' | 'viral' | 'none') => void;
+  cheatResetCooldowns: () => void;
+  cheatMatureInvestments: () => number;
   cheatSetReputation: (value: number) => void;
   /** Fast-forwards the simulation by the given number of in-game hours */
   cheatAdvanceTime: (hours: number) => void;
@@ -276,7 +321,7 @@ interface GameActions {
   cheatGiveVehicle: (catalogId: string, condition?: number) => ActionResult;
   cheatRepairIdleFleet: () => void;
   cheatClearLoans: () => void;
-  cheatStartMarketEvent: (kind: MarketEventKind) => void;
+  cheatStartMarketEvent: (kind: MarketEventKind) => ActionResult;
   cheatClearMarketEvents: () => void;
   cheatRefreshUsedLot: () => void;
   cheatSpawnVipOffer: () => void;
@@ -529,6 +574,7 @@ function sanitizeUpgrades(raw: unknown): UpgradesState {
     legalCounselLevel: [0, 1, 2, 3].includes(u.legalCounselLevel as number)
       ? (u.legalCounselLevel as UpgradesState['legalCounselLevel'])
       : 0,
+    gpsTracker: u.gpsTracker === true,
     lawyerLevel: Number.isFinite(u.lawyerLevel) ? Math.min(5, Math.max(0, Math.round(u.lawyerLevel as number))) : 0,
     activeUtilityDispatches: Array.isArray(u.activeUtilityDispatches)
       ? u.activeUtilityDispatches.filter(
@@ -587,6 +633,26 @@ function createInitialState(): GameState {
   };
 }
 
+/* ── Superuser money cheats ── */
+/** Spending room lent to an action while Free everything is on */
+const CHEAT_BUFFER = 1_000_000_000_000_000;
+
+/** Expenses written to the ledger between two snapshots */
+const newExpenses = (before: LedgerEntry[], after: LedgerEntry[]): number => {
+  const seen = new Set(before.map((e) => e.id));
+  return after.reduce((sum, e) => (e.type === 'expense' && !seen.has(e.id) ? sum + e.amount : sum), 0);
+};
+
+/** One simulation step that honours the money cheats */
+const cheatAwareTick = (state: GameState, hours: number): GameState => {
+  const { infiniteMoney, freeEverything } = useCheatStore.getState();
+  if (!infiniteMoney && !freeEverything) return advanceSimulationTick(state, hours);
+  // Auto-Invest stays out: it would pour a cheated balance into investments
+  const next = advanceSimulationTick({ ...state, financialManagerAutoInvest: false }, hours);
+  const cash = infiniteMoney ? CHEAT_CASH : Math.max(state.cash, next.cash + newExpenses(state.ledger, next.ledger));
+  return { ...next, financialManagerAutoInvest: state.financialManagerAutoInvest, cash };
+};
+
 export const useGameStore = create<GameStore>()(
   persist(
     (set, get) => ({
@@ -595,6 +661,8 @@ export const useGameStore = create<GameStore>()(
       setSpeed: (speed) => set({ speed, fastSpeedPresses: 0 }),
 
       fastSpeedPresses: 0,
+      mergeSpeeds: () =>
+        set((state) => (state.speed === 4 || state.speed === 12 ? { speed: state.speed === 4 ? 8 : 24, fastSpeedPresses: 0 } : {})),
       pressFastSpeed: () =>
         set((state) => {
           if (state.speed !== 4) return { speed: 4, fastSpeedPresses: 1 };
@@ -606,8 +674,7 @@ export const useGameStore = create<GameStore>()(
       tick: (hoursStep = 1) => {
         const state = get();
         if (state.speed === 0) return;
-        const nextState = advanceSimulationTick(state, hoursStep);
-        set(nextState);
+        set(cheatAwareTick(state, hoursStep));
       },
 
       buyVehicleCash: (catalogId) => {
@@ -1516,7 +1583,12 @@ export const useGameStore = create<GameStore>()(
               : 'This car does not qualify: it must be a new flagship Special car, in 90%+ condition with 90%+ fuel.',
           };
         }
-        const rental = createVipRental(booking, now, substitute);
+        const rental = {
+          ...createVipRental(booking, now, substitute),
+          startCondition: vehicle.condition,
+          // A low substitute car is as exposed to a flood as on any other booking
+          ...(getLivery(state).flooded && isFloodVulnerable(getCatalogItem(vehicle.catalogId)) ? { floodRisk: true } : {}),
+        };
         set({
           fleet: state.fleet.map((v) =>
             v.uid === vehicleUid ? { ...v, status: 'rented' as const, activeRental: rental } : v
@@ -1787,7 +1859,7 @@ export const useGameStore = create<GameStore>()(
           cash: state.cash - cost,
           fleet: state.fleet.map((v) =>
             v.uid === vehicleUid
-              ? { ...v, fuelLevel: 100, subsidizedShare: blendSubsidizedShare(v, quote.subsidized), fuelGrade: undefined }
+              ? { ...v, fuelLevel: 100, subsidizedShare: blendSubsidizedShare(v, quote.subsidized), fuelGrade: keepFuelPolicy(v.fuelGrade) }
               : v
           ),
           ledger: [
@@ -1821,7 +1893,7 @@ export const useGameStore = create<GameStore>()(
         set({
           cash: state.cash - plan.total,
           fleet: state.fleet.map((v) =>
-            filled.has(v.uid) ? { ...v, fuelLevel: 100, subsidizedShare: filled.get(v.uid), fuelGrade: undefined } : v
+            filled.has(v.uid) ? { ...v, fuelLevel: 100, subsidizedShare: filled.get(v.uid), fuelGrade: keepFuelPolicy(v.fuelGrade) } : v
           ),
           ledger: [
             {
@@ -1908,11 +1980,79 @@ export const useGameStore = create<GameStore>()(
             v.uid === vehicleUid && v.activeRental
               ? {
                   ...v,
-                  activeRental: { ...v.activeRental, alertMessage: undefined, policeAlert: undefined },
+                  activeRental: { ...v.activeRental, alertMessage: undefined, policeAlert: undefined, incidentAlert: undefined },
                 }
               : v
           ),
         })),
+
+      toggleVehicleInsurance: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        const spec = vehicle ? getCatalogItem(vehicle.catalogId) : undefined;
+        if (!vehicle || !spec) return { ok: false, error: 'Vehicle not found.' };
+        const update = (patch: Partial<OwnedVehicle>) => state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, ...patch } : v));
+        if (getInsurance(vehicle) === 'all_risk') {
+          set({ fleet: update({ insuranceType: 'tlo' }) });
+          return { ok: true, charged: 0 };
+        }
+        const day = getCurrentDay(state.totalHoursElapsed);
+        if ((vehicle.insurancePaidUntilDay ?? 0) > day) {
+          set({ fleet: update({ insuranceType: 'all_risk' }) });
+          return { ok: true, charged: 0 };
+        }
+        const premium = getAllRiskPremium(spec);
+        if (state.cash < premium) return { ok: false, error: 'Not enough cash for the All Risk premium.' };
+        set({
+          cash: state.cash - premium,
+          fleet: update({ insuranceType: 'all_risk', insurancePaidUntilDay: day + DAYS_PER_YEAR }),
+          ledger: [
+            {
+              id: `led-premium-${Date.now()}-${vehicleUid}`,
+              day,
+              type: 'expense',
+              category: 'insurance',
+              description: `All Risk annual premium: ${spec.brand} ${spec.model} (${vehicle.plateNumber})`,
+              amount: premium,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true, charged: premium };
+      },
+
+      setVehicleFuelGrade: (vehicleUid, grade) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        if (!vehicle || !hasFuelPolicy(getCatalogItem(vehicle.catalogId))) return { ok: false, error: 'This car has no octane choice.' };
+        // The tank keeps whatever is in it, including subsidised petrol from older saves
+        set({ fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, subsidizedShare: getSubsidizedShare(v), fuelGrade: grade } : v)) });
+        return { ok: true };
+      },
+
+      buyGpsTracker: () => {
+        const state = get();
+        if (state.upgrades.gpsTracker) return { ok: false, error: 'The GPS tracker is already installed.' };
+        const price = GPS_TRACKER_PRICE_IDR[state.legalEntity];
+        if (state.cash < price) return { ok: false, error: 'Not enough cash for this upgrade.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          cash: state.cash - price,
+          upgrades: { ...state.upgrades, gpsTracker: true },
+          ledger: [
+            {
+              id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+              day,
+              type: 'expense',
+              category: 'upgrade',
+              description: 'Upgrade: GPS Tracker & Remote Kill-Switch',
+              amount: price,
+            } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
 
       setAutoPauseOnEvents: (enabled) => set({ autoPauseOnEvents: enabled }),
 
@@ -1996,6 +2136,182 @@ export const useGameStore = create<GameStore>()(
         set((state) => ({ cash: Math.round(state.cash + amount) }));
       },
 
+      cheatSetCash: (amount) => {
+        if (!Number.isFinite(amount)) return;
+        // A chosen balance replaces the pinned one
+        useCheatStore.setState({ infiniteMoney: false, balanceBefore: null });
+        set({ cash: Math.round(amount) });
+      },
+
+      cheatSetInfiniteMoney: (on) => {
+        const { infiniteMoney, balanceBefore } = useCheatStore.getState();
+        if (on === infiniteMoney) return;
+        if (on) {
+          useCheatStore.setState({ infiniteMoney: true, balanceBefore: get().cash });
+          set({ cash: CHEAT_CASH });
+        } else {
+          useCheatStore.setState({ infiniteMoney: false, balanceBefore: null });
+          if (balanceBefore !== null) set({ cash: balanceBefore });
+        }
+      },
+
+      cheatSetFreeEverything: (on) => useCheatStore.setState({ freeEverything: on }),
+
+      cheatEditVehicle: (vehicleUid, patch) => {
+        if (!get().fleet.some((v) => v.uid === vehicleUid)) return { ok: false, error: 'Pick a car first.' };
+        const clean = Object.fromEntries(
+          Object.entries(patch)
+            .filter(([, value]) => Number.isFinite(value))
+            .map(([key, value]) => [key, Math.max(0, key === 'odometerKm' ? Number(value) : Math.min(100, Number(value)))])
+        );
+        set((state) => ({ fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, ...clean } : v)) }));
+        return { ok: true };
+      },
+
+      cheatSetTaxOverdue: (vehicleUid, overdue) => {
+        const state = get();
+        if (!state.fleet.some((v) => v.uid === vehicleUid)) return { ok: false, error: 'Pick a car first.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const patch = overdue
+          ? { lastAnnualTaxDay: day - DAYS_PER_YEAR - 1, taxOverdueSinceDay: day }
+          : { ...taxCycleFor(day), taxOverdueSinceDay: undefined, overduePlateRenewal: undefined };
+        set({ fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, ...patch } : v)) });
+        return { ok: true };
+      },
+
+      cheatIncident: (vehicleUid, kind) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        const spec = vehicle ? getCatalogItem(vehicle.catalogId) : undefined;
+        if (!vehicle || !spec) return { ok: false, error: 'Pick a car first.' };
+        const replace = (next: OwnedVehicle) => state.fleet.map((v) => (v.uid === vehicleUid ? next : v));
+        if (kind === 'scam') {
+          if (vehicle.status === 'maintenance') return { ok: false, error: 'That car is in the workshop or already missing.' };
+          const pawned = pawnVehicle(vehicle, spec, vehicle.activeRental?.customerName ?? 'A test renter', state.upgrades);
+          set({ fleet: replace(pawned.vehicle) });
+          return { ok: true };
+        }
+        const rental = vehicle.activeRental;
+        if (vehicle.status !== 'rented' || !rental) return { ok: false, error: 'The car must be out on a trip.' };
+        if (kind === 'collision' || kind === 'water_hammer') {
+          if (kind === 'water_hammer' && spec.fuelType === 'Electric') return { ok: false, error: 'Electric cars have no engine to water-hammer.' };
+          const crash = kind === 'collision' ? applyCollision(vehicle, spec, rental, vehicle.condition) : null;
+          const hit = crash ?? applyWaterHammer(vehicle, spec, rental);
+          const day = getCurrentDay(state.totalHoursElapsed);
+          set({
+            cash: state.cash - hit.cost,
+            fleet: replace({
+              ...vehicle,
+              condition: crash ? crash.condition : vehicle.condition,
+              activeRental: { ...hit.rental, incidentAlert: hit.notice, alertMessage: hit.notice },
+            }),
+            ledger: [
+              { id: `led-cheat-${Date.now()}-${vehicleUid}`, day, type: 'expense', category: 'maintenance', description: hit.ledger, amount: hit.cost } satisfies LedgerEntry,
+              ...state.ledger,
+            ].slice(0, 200),
+          });
+          return { ok: true };
+        }
+        if (rental.pendingEvent) return { ok: false, error: 'This trip already has a decision waiting.' };
+        const pendingEvent = createTripEvent(vehicle, spec, rental, [kind]);
+        set({ fleet: replace({ ...vehicle, activeRental: { ...rental, currentSpeedKmh: 0, localDriveHoursLeft: undefined, pendingEvent } }) });
+        return { ok: true };
+      },
+
+      cheatFinishWorkshop: () => {
+        const busy = get().fleet.filter((v) => v.status === 'maintenance');
+        if (busy.length === 0) return 0;
+        set((state) => ({ fleet: state.fleet.map((v) => (v.status === 'maintenance' ? { ...v, maintenanceRemainingHours: 0.001 } : v)) }));
+        get().cheatAdvanceTime(TICK_HOURS);
+        return busy.length;
+      },
+
+      cheatFinishTrips: () => {
+        const out = new Set(get().fleet.filter((v) => v.status === 'rented').map((v) => v.uid));
+        if (out.size === 0) return 0;
+        const speedBefore = get().speed;
+        let state: GameState = get();
+        const maxSteps = Math.ceil((90 * 24) / TICK_HOURS);
+        // Stops once every trip that was running is over, even if auto-dispatch starts new ones
+        for (let i = 0; i < maxSteps && out.size > 0; i++) {
+          state = cheatAwareTick(state, TICK_HOURS);
+          const stillOut = new Set(state.fleet.filter((v) => v.status === 'rented').map((v) => v.uid));
+          out.forEach((uid) => !stillOut.has(uid) && out.delete(uid));
+        }
+        set({ ...state, speed: speedBefore });
+        return out.size;
+      },
+
+      cheatMaxUpgrades: () => {
+        const state = get();
+        const day = getCurrentDay(state.totalHoursElapsed);
+        set({
+          upgrades: {
+            ...state.upgrades,
+            gpsTracker: true,
+            autoDispatchLevel: 4,
+            autoDispatchMode: 4,
+            roadsideAssistanceLevel: 3,
+            legalCounselLevel: 3,
+            lawyerLevel: LAWYER_RETAINER_MAX_LEVEL,
+            inHouseMechanicLevel: MECHANIC_MAX_LEVEL,
+            mechanicNextPayDay: day + 30,
+          },
+          // The Finance Office is only for a CV or PT
+          ...(state.legalEntity !== 'personal' ? { financeOfficeLevel: 2 as const } : {}),
+        });
+      },
+
+      cheatResetUpgrades: () => set({ upgrades: { ...DEFAULT_UPGRADES }, financeOfficeLevel: 0, financialManager: null }),
+
+      cheatSetEntity: (entity) =>
+        set({
+          legalEntity: entity,
+          ...(entity === 'pt' ? { ptUpgradedDay: getCurrentDay(get().totalHoursElapsed) } : {}),
+          ...(entity === 'personal' ? { financeOfficeLevel: 0 as const, financialManager: null } : {}),
+        }),
+
+      cheatSpawnLawsuit: () => {
+        const state = get();
+        const now = state.totalHoursElapsed;
+        const level = state.upgrades.legalCounselLevel ?? 0;
+        set({
+          legalCases: [
+            ...(state.legalCases ?? []),
+            {
+              id: `case-cheat-${Date.now()}`,
+              title: 'Test lawsuit',
+              clientName: 'Test client',
+              createdHour: now,
+              dueHour: now + LAWSUIT_DECISION_HOURS,
+              settlement: estimateLawsuitSettlement(50_000_000, level),
+              fightWinChance: getLegalTier(level).winChance,
+            },
+          ],
+        });
+      },
+
+      cheatClearLawsuits: () => set({ legalCases: [] }),
+
+      cheatSetPublicity: (mood) => {
+        const day = getCurrentDay(get().totalHoursElapsed);
+        set({
+          scandalUntilDay: mood === 'scandal' ? day + SCANDAL_DAYS : undefined,
+          viralBoostUntilDay: mood === 'viral' ? day + VIRAL_BOOST_DAYS : undefined,
+        });
+      },
+
+      cheatResetCooldowns: () => set({ lastBribeDay: undefined, lastCharityEventDay: undefined, financialManagerRerolls: undefined }),
+
+      cheatMatureInvestments: () => {
+        const state = get();
+        const next = getCurrentDay(state.totalHoursElapsed) + 1;
+        const depositos = (state.depositos ?? []).map((d) => ({ ...d, maturityDay: Math.min(d.maturityDay, next) }));
+        const holdings = (state.reksadanaHoldings ?? []).map((h) => (h.pendingRedemptionDay !== undefined ? { ...h, pendingRedemptionDay: next } : h));
+        set({ depositos, reksadanaHoldings: holdings });
+        return depositos.length + holdings.filter((h) => h.pendingRedemptionDay !== undefined).length;
+      },
+
       cheatSetReputation: (value) => {
         if (!Number.isFinite(value)) return;
         set({ reputation: Math.min(100, Math.max(0, Math.round(value))) });
@@ -2006,7 +2322,7 @@ export const useGameStore = create<GameStore>()(
         const speedBefore = get().speed;
         let state: GameState = get();
         const steps = Math.ceil(Math.min(hours, 60 * 24) / TICK_HOURS);
-        for (let i = 0; i < steps; i++) state = advanceSimulationTick(state, TICK_HOURS);
+        for (let i = 0; i < steps; i++) state = cheatAwareTick(state, TICK_HOURS);
         // Auto-pause on trip events must not leave the clock stuck after a jump
         set({ ...state, speed: speedBefore });
       },
@@ -2063,8 +2379,11 @@ export const useGameStore = create<GameStore>()(
 
       cheatStartMarketEvent: (kind) => {
         const state = get();
-        const event = createMarketEvent(kind, state.totalHoursElapsed);
+        // Floods only hit the low-lying coastal cities
+        if (kind === 'flooding' && !isFloodProneCity(state.hqCityId)) return { ok: false, error: 'Floods only hit Jakarta, Semarang and Surabaya.' };
+        const event = createMarketEvent(kind, state.totalHoursElapsed, undefined, state.hqCityId);
         set({ marketEvents: [...state.marketEvents.filter((e) => e.kind !== kind), event] });
+        return { ok: true };
       },
 
       cheatClearMarketEvents: () => set({ marketEvents: [] }),
@@ -2268,7 +2587,7 @@ export const useGameStore = create<GameStore>()(
             cash: parsed.cash,
             reputation: typeof parsed.reputation === 'number' ? parsed.reputation : 50,
             totalHoursElapsed: parsed.totalHoursElapsed,
-            speed: VALID_SPEEDS.includes(parsed.speed as GameSpeed) ? (parsed.speed as GameSpeed) : 0,
+            speed: isMergedSpeed(parsed.speed) ? 4 : VALID_SPEEDS.includes(parsed.speed as GameSpeed) ? (parsed.speed as GameSpeed) : 0,
             autoPauseOnEvents:
               typeof parsed.autoPauseOnEvents === 'boolean' ? parsed.autoPauseOnEvents : true,
             eventFrequency: VALID_FREQUENCIES.includes(parsed.eventFrequency as EventFrequency)
@@ -2319,7 +2638,10 @@ export const useGameStore = create<GameStore>()(
         }
       },
 
-      resetGame: () => set(createInitialState()),
+      resetGame: () => {
+        resetMoneyCheats();
+        set(createInitialState());
+      },
 
       takeWorkingCapitalLoan: (bankId, tenorMonths) => {
         const state = get();
@@ -2425,6 +2747,7 @@ export const useGameStore = create<GameStore>()(
         return {
           ...current,
           ...saved,
+          speed: isMergedSpeed(saved.speed) ? 4 : (saved.speed ?? current.speed),
           upgrades: sanitizeUpgrades(saved.upgrades),
           fleet: Array.isArray(saved.fleet) ? saved.fleet.map(migrateOverhaulFields) : current.fleet,
           requests: Array.isArray(saved.requests) ? migrateRequests(saved.requests) : [],
@@ -2504,3 +2827,49 @@ export const useGameStore = create<GameStore>()(
     }
   )
 );
+
+/* Money cheats wrap every player action, so no price or cash check needs to know about them */
+const CHEAT_UNWRAPPED = /^(cheat|tick$|getSaleQuote$|exportSaveJson$|resetGame$)/;
+let cheatDepth = 0;
+
+const withMoneyCheats = <T,>(run: () => T): T => {
+  const { infiniteMoney, freeEverything } = useCheatStore.getState();
+  if ((!infiniteMoney && !freeEverything) || cheatDepth > 0) return run();
+  const before = useGameStore.getState();
+  cheatDepth++;
+  if (freeEverything) useGameStore.setState({ cash: before.cash + CHEAT_BUFFER });
+  try {
+    return run();
+  } finally {
+    cheatDepth--;
+    const after = useGameStore.getState();
+    const cash = infiniteMoney ? CHEAT_CASH : Math.max(before.cash, after.cash - CHEAT_BUFFER + newExpenses(before.ledger, after.ledger));
+    if (after.cash !== cash) useGameStore.setState({ cash });
+  }
+};
+
+/** A loaded save brings its own real balance, which is what switching Infinite money off must return */
+const rememberImportedBalance = () => {
+  const { cash } = useGameStore.getState();
+  if (useCheatStore.getState().infiniteMoney && cash !== CHEAT_CASH) useCheatStore.setState({ balanceBefore: cash });
+};
+
+useGameStore.setState(
+  Object.fromEntries(
+    Object.entries(useGameStore.getState())
+      .filter(([name, value]) => typeof value === 'function' && !CHEAT_UNWRAPPED.test(name) && name !== 'importSaveJson')
+      .map(([name, action]) => [name, (...args: unknown[]) => withMoneyCheats(() => (action as (...a: unknown[]) => unknown)(...args))])
+  ) as Partial<GameStore>
+);
+
+const importSave = useGameStore.getState().importSaveJson;
+useGameStore.setState({
+  importSaveJson: (rawJson) => {
+    const result = importSave(rawJson);
+    if (result.ok) {
+      rememberImportedBalance();
+      if (useCheatStore.getState().infiniteMoney) useGameStore.setState({ cash: CHEAT_CASH });
+    }
+    return result;
+  },
+});

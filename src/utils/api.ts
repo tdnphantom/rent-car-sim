@@ -29,6 +29,28 @@ export interface AdminUser {
   saveBytes: number;
 }
 
+export type FeedbackCategory = 'suggestion' | 'bug' | 'balance' | 'other';
+export type FeedbackStatus = 'unread' | 'read' | 'resolved';
+
+export interface FeedbackContext {
+  legalEntity: string | null;
+  hqCity: string | null;
+  currentDay: number | null;
+  fleetCount: number | null;
+  cash: number | null;
+}
+
+export interface FeedbackMessage {
+  id: string;
+  username: string;
+  companyName: string | null;
+  category: FeedbackCategory;
+  message: string;
+  gameContext: FeedbackContext | null;
+  status: FeedbackStatus;
+  createdAt: number;
+}
+
 export class ApiError extends Error {
   status: number;
   /** Machine-readable reason, e.g. FORCED_LOGOUT */
@@ -88,6 +110,12 @@ export const api = {
     request<{ save: unknown | null; updatedAt: number | null }>('GET', '/save', token),
   putSave: (token: string, save: unknown) =>
     request<{ ok: true; updatedAt: number }>('PUT', '/save', token, { save }),
+  sendFeedback: (token: string, category: FeedbackCategory, message: string, companyName: string, gameContext: FeedbackContext) =>
+    request<{ ok: true }>('POST', '/feedback', token, { category, message, companyName, gameContext }),
+  adminFeedback: (token: string) => request<{ feedback: FeedbackMessage[]; unreadCount: number }>('GET', '/admin/feedback', token),
+  adminSetFeedbackStatus: (token: string, id: string, status: FeedbackStatus) =>
+    request<{ ok: true; unreadCount: number }>('PATCH', `/admin/feedback/${id}`, token, { status }),
+  adminDeleteFeedback: (token: string, id: string) => request<{ ok: true; unreadCount: number }>('DELETE', `/admin/feedback/${id}`, token),
   adminUsers: (token: string) => request<{ users: AdminUser[] }>('GET', '/admin/users', token),
   adminResetPassword: (token: string, userId: number, newPassword: string) =>
     request<{ ok: true; username: string }>('POST', '/admin/reset-password', token, { userId, newPassword }),

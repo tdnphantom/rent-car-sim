@@ -47,7 +47,9 @@ export const VipPanel: React.FC = () => {
   const lawyerLevel = useGameStore((s) => s.upgrades.lawyerLevel ?? 0);
   const companyColor = useGameStore((s) => s.companyColor);
   const legalEntity = useGameStore((s) => s.legalEntity);
-  const livery = getLivery({ companyColor, legalEntity });
+  const floodEvents = useGameStore((s) => s.marketEvents);
+  const floodCity = useGameStore((s) => s.hqCityId);
+  const livery = getLivery({ companyColor, legalEntity, marketEvents: floodEvents, hqCityId: floodCity });
   const accept = useGameStore((s) => s.acceptVipBooking);
   const decline = useGameStore((s) => s.declineVipBooking);
   const dispatchVip = useGameStore((s) => s.dispatchVipBooking);

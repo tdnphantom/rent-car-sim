@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api, ApiError, type Session, type UserRole } from '../utils/api';
+import { resetMoneyCheats, useCheatStore } from './useCheatStore';
 import { useGameStore } from './useGameStore';
 
 /**
@@ -245,6 +246,8 @@ export const useAuthStore = create<AuthState>()((set, get) => {
     },
 
     signOut: async (force = false) => {
+      // A pinned cheat balance must not be what gets saved
+      useGameStore.getState().cheatSetInfiniteMoney(false);
       // Push the latest progress first, then forget the account on this device
       if (hasUnsyncedChanges()) {
         const saved = await get().syncNow();
@@ -294,3 +297,9 @@ export const useAuthStore = create<AuthState>()((set, get) => {
 export function hasUnsyncedChanges(): boolean {
   return useGameStore.getState().exportSaveJson() !== lastPushedJson;
 }
+
+// Money cheats belong to the superuser only
+useAuthStore.subscribe((s) => {
+  const cheats = useCheatStore.getState();
+  if (s.phase === 'signed_in' && s.role !== 'superuser' && (cheats.infiniteMoney || cheats.freeEverything)) resetMoneyCheats();
+});

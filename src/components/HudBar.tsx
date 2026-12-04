@@ -3,6 +3,7 @@ import {
   Award,
   Building2,
   Menu,
+  MessageSquarePlus,
   Car,
   Clock,
   CloudAlert,
@@ -47,6 +48,10 @@ import { showToast } from '../utils/toast';
 import { CheatToolsModal } from './CheatToolsModal';
 import { AnnouncementBanner } from './AnnouncementBanner';
 import { AuditAlertBanner } from './AuditAlertBanner';
+import { FloodAlertBanner } from './FloodAlertBanner';
+import { FeedbackModal } from './FeedbackModal';
+import { useSpeedMerge } from './useSpeedMerge';
+import { CheatBanner } from './CheatBanner';
 import { ConfirmModal } from './ConfirmModal';
 import { InfoTip } from './InfoTip';
 import { SettingsModal } from './SettingsModal';
@@ -143,6 +148,8 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
   const hqCityId = useGameStore((s) => s.hqCityId);
   const [companyOpen, setCompanyOpen] = useState(false);
   const closeCompany = useCallback(() => setCompanyOpen(false), []);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
   const [adminOpen, setAdminOpen] = useState(false);
   const [cheatsOpen, setCheatsOpen] = useState(false);
   const [signOutBlocked, setSignOutBlocked] = useState(false);
@@ -200,6 +207,8 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
 
   const paint = getPaintColor(companyColor);
 
+  const speedMerge = useSpeedMerge(speed);
+
   const speedButtons: Array<{
     value: GameSpeed;
     label: string;
@@ -210,12 +219,33 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
     { value: 0.5, label: '½x', shortcut: '`', icon: <Play className="h-3.5 w-3.5 opacity-60" /> },
     { value: 1, label: '1x', shortcut: '1', icon: <Play className="h-3.5 w-3.5" /> },
     { value: 2, label: '2x', shortcut: '2', icon: <FastForward className="h-3.5 w-3.5" /> },
-    { value: speed === 12 ? 12 : 4, label: speed === 12 ? '12x' : '4x', shortcut: '3', icon: <FastForward className="h-3.5 w-3.5" /> },
+    speed === 8 || speed === 24
+      ? { value: speed, label: `${speed}x`, shortcut: '3', icon: <FastForward className="h-3.5 w-3.5" /> }
+      : { value: speed === 12 ? 12 : 4, label: speed === 12 ? '12x' : '4x', shortcut: '3', icon: <FastForward className="h-3.5 w-3.5" /> },
   ];
+  // While merged, the 2x button has been swallowed by the fast one
+  const isMerged = speed === 8 || speed === 24;
+  const shownSpeeds = isMerged ? speedButtons.filter((b) => b.value !== 2) : speedButtons;
+  const isFastButton = (value: GameSpeed) => value === 4 || value === 8 || value === 12 || value === 24;
 
-  const pressSpeed = (value: GameSpeed) => (value === 4 || value === 12 ? pressFastSpeed() : setSpeed(value));
+  const pressSpeed = (value: GameSpeed) => {
+    if (isFastButton(value)) {
+      if (!speedMerge.swallowClick()) pressFastSpeed();
+    } else setSpeed(value);
+  };
+  /** Drag handlers and looks for the two buttons of the hidden merge gesture */
+  const mergeProps = (value: GameSpeed) =>
+    isFastButton(value)
+      ? { ...speedMerge.source, style: speedMerge.sourceStyle }
+      : value === 2
+        ? { ref: speedMerge.targetRef }
+        : {};
+  const mergeTone = (value: GameSpeed) =>
+    value === 8 || value === 24
+      ? `speed-merged ${value === 8 ? 'speed-merged-8' : ''} min-w-[4.5rem] justify-center text-white`
+      : value === 2 && speedMerge.overTarget ? 'ring-2 ring-violet-400' : '';
   const activeSpeedTone = (value: GameSpeed) =>
-    value === 0 ? 'bg-amber-500 text-slate-950' : value === 12 ? 'bg-violet-600 text-white' : 'bg-sky-600 text-white';
+    value === 0 ? 'bg-amber-500 text-slate-950' : value === 12 ? 'bg-violet-600 text-white' : value === 8 || value === 24 ? '' : 'bg-sky-600 text-white';
 
   /** One menu, placed in whichever layout is showing. On phones it also holds the header's tool buttons. */
   const menu = (
@@ -246,6 +276,7 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
                 onClick={() => pick(() => void handleSync())}
               />
               {onOpenHelp && <MenuItem icon={<HelpCircle className="h-4 w-4" />} label={t('Help')} onClick={() => pick(onOpenHelp)} />}
+              <MenuItem icon={<MessageSquarePlus className="h-4 w-4" />} label={t('Feedback')} onClick={() => pick(() => setFeedbackOpen(true))} />
               <MenuItem icon={theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />} label={theme === 'light' ? t('Switch to dark mode') : t('Switch to light mode')} onClick={toggleTheme} />
               <MenuItem icon={muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />} label={muted ? t('Unmute sounds') : t('Mute sounds')} onClick={toggleMuted} />
               <div className="flex items-center justify-between gap-2 px-3.5 py-2">
@@ -333,17 +364,18 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <div data-tour="hud-speed" className="flex items-center gap-1" role="group" aria-label={t('Game speed')}>
-                {speedButtons
+                {shownSpeeds
                   .filter((b) => b.value !== 0.5)
                   .map((b) => (
                     <button
-                      key={b.value === 12 ? 4 : b.value}
+                      key={isFastButton(b.value) ? 4 : b.value}
+                      {...mergeProps(b.value)}
                       onClick={() => pressSpeed(b.value)}
                       aria-label={t(b.label)}
                       aria-pressed={speed === b.value}
                       className={`inline-flex h-10 min-w-9 items-center justify-center rounded-md px-1.5 text-xs font-bold ${
                         speed === b.value ? activeSpeedTone(b.value) : 'bg-slate-800 text-slate-300'
-                      }`}
+                      } ${mergeTone(b.value)}`}
                     >
                       {b.value === 0 ? b.icon : t(b.label)}
                     </button>
@@ -352,6 +384,8 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
             </div>
           </div>
           <AuditAlertBanner />
+          <FloodAlertBanner />
+          <CheatBanner />
         </div>
       ) : (
         <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950/95 backdrop-blur">
@@ -436,14 +470,15 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
                 </div>
 
                 <div className="flex items-center gap-1">
-                  {speedButtons.map((btn) => (
+                  {shownSpeeds.map((btn) => (
                     <button
-                      key={btn.value === 12 ? 4 : btn.value}
+                      key={isFastButton(btn.value) ? 4 : btn.value}
+                      {...mergeProps(btn.value)}
                       onClick={() => pressSpeed(btn.value)}
                       title={`${t(btn.label)} (${btn.shortcut})`}
                       className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold transition ${
                         speed === btn.value ? activeSpeedTone(btn.value) : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
+                      } ${mergeTone(btn.value)}`}
                     >
                       {btn.icon}
                       <span className="hidden md:inline">{t(btn.label)}</span>
@@ -488,6 +523,10 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
                   <span className="hidden sm:inline">{t('Help')}</span>
                 </button>
               )}
+              <button onClick={() => setFeedbackOpen(true)} className={`${iconBtn} px-2.5 text-xs font-medium`} title={t('Send feedback')}>
+                <MessageSquarePlus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t('Feedback')}</span>
+              </button>
 
               <LanguageToggle />
               <CarVisualsToggle />
@@ -515,6 +554,8 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
             </div>
           </div>
           <AuditAlertBanner />
+          <FloodAlertBanner />
+          <CheatBanner />
         </header>
       )}
 
@@ -527,6 +568,7 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
       />
 
       <SettingsModal open={settingsOpen} onClose={closeSettings} />
+      <FeedbackModal open={feedbackOpen} onClose={closeFeedback} />
       <CompanyModal open={companyOpen} onClose={closeCompany} mode="edit" />
       {isSuperuser && <AdminUsersModal open={adminOpen} onClose={closeAdmin} />}
       {isSuperuser && <CheatToolsModal open={cheatsOpen} onClose={closeCheats} />}

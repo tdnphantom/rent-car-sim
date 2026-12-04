@@ -36,6 +36,7 @@ import {
   VEHICLE_CATALOG,
 } from '../engine/simulation';
 import { formatDuration } from '../utils/time';
+import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 import { ColorSwatch } from './ColorSwatch';
 import { showToast } from '../utils/toast';
@@ -121,7 +122,7 @@ export const DealershipView: React.FC = () => {
   const t = useT();
   const reputation = useGameStore((s) => s.reputation);
   const centralBankRate = useGameStore((s) => s.centralBankRate);
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const companyColor = useGameStore((s) => s.companyColor);
   const hqCityId = useGameStore((s) => s.hqCityId);
   const marketEvents = useGameStore((s) => s.marketEvents);
@@ -608,7 +609,7 @@ export const DealershipView: React.FC = () => {
                       </span>
                     </div>
 
-                    <p className="mt-1 text-[11px] text-slate-500">{listing.sellerName}</p>
+                    <p className="mt-1 text-[11px] text-slate-500">{t(listing.sellerName)}</p>
 
                     {/* Condition & history */}
                     <div className="mt-3 space-y-2 rounded-lg bg-slate-950/60 p-2.5 text-xs text-slate-300">

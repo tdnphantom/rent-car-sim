@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Fuel, Wrench } from 'lucide-react';
 import { getFuelPrices, getServiceCostMultiplier, planBulkRefuel, planBulkService } from '../engine/simulation';
 import { useT } from '../i18n/useT';
+import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 import { NoTranslate } from './NoTranslate';
 
@@ -18,7 +19,7 @@ interface BulkActionsProps {
 export const BulkActions: React.FC<BulkActionsProps> = ({ onResult }) => {
   const t = useT();
   const fleet = useGameStore((s) => s.fleet);
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const marketEvents = useGameStore((s) => s.marketEvents);
   const upgrades = useGameStore((s) => s.upgrades);
   const hqCityId = useGameStore((s) => s.hqCityId);

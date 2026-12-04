@@ -14,6 +14,7 @@ import {
 } from '../data/legalConfig';
 import { getCityOrNeutral, getFinancialManagerSalary, getFmInvestedTotal } from '../engine/simulation';
 import { useT } from '../i18n/useT';
+import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 import type { FinancialManagerArchetype, FinancialManagerCandidate } from '../types/game';
 import { formatDuration } from '../utils/time';
@@ -114,7 +115,7 @@ const FinanceOffice: React.FC<{ report: (res: { ok: boolean; error?: string }, o
   const t = useT();
   const level = useGameStore((s) => s.financeOfficeLevel) ?? 0;
   const autoInvest = useGameStore((s) => s.financialManagerAutoInvest) !== false;
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const buy = useGameStore((s) => s.buyFinanceOfficeUpgrade);
   const setAutoInvest = useGameStore((s) => s.setFinancialManagerAutoInvest);
   return (
@@ -176,7 +177,7 @@ export const FinancialManagerPanel: React.FC = () => {
   const manager = useGameStore((s) => s.financialManager);
   const candidates = useGameStore((s) => s.financialManagerCandidates) ?? [];
   const hqCityId = useGameStore((s) => s.hqCityId);
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const now = useGameStore((s) => s.totalHoursElapsed);
   const office = useGameStore((s) => s.financeOfficeLevel) ?? 0;
   const hire = useGameStore((s) => s.hireFinancialManager);

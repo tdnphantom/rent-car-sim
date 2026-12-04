@@ -13,7 +13,7 @@ export type TransmissionType = 'MT' | 'AT';
 /** RON92 = Pertamax, RON95 = Pertamax Green 95, RON98 = Pertamax Turbo, Diesel = Dexlite, Electric = battery EV charged at SPKLU */
 export type FuelType = 'RON92' | 'RON95' | 'RON98' | 'Diesel' | 'Electric';
 export type VehicleStatus = 'idle' | 'rented' | 'maintenance';
-export type GameSpeed = 0 | 0.5 | 1 | 2 | 4 | 12;
+export type GameSpeed = 0 | 0.5 | 1 | 2 | 4 | 8 | 12 | 24;
 export type LegalEntityType = 'personal' | 'cv' | 'pt';
 export type ReksadanaFundType = 'money_market' | 'fixed_income';
 export type FinancialManagerArchetype = 'high_risk' | 'balanced' | 'low_risk';
@@ -188,6 +188,16 @@ export interface ActiveRental {
   charityRewardType?: 'reputation' | 'viral_csr';
   /** A 4x4 is on a highland booking: +15% payout (already in `payout`) and 30% less wear */
   terrainBonus?: boolean;
+  /** Condition when the car set off: a worn car crashes more often */
+  startCondition?: number;
+  /** A rough rural or highland route */
+  highland?: boolean;
+  /** A low car sent out into a flood: water-hammer is decided once it starts driving */
+  floodRisk?: boolean;
+  /** Workshop work waiting for the car when it gets back */
+  repairDue?: { bodyHours?: number; floodHours?: number; restore?: number };
+  /** Accident or flood notice kept on screen until the player dismisses it */
+  incidentAlert?: string;
   requires4x4?: boolean;
   /** Traffic-stop notice kept on screen until the player dismisses it */
   policeAlert?: string;
@@ -235,6 +245,9 @@ export interface ActiveRental {
 }
 
 /** Player-owned unit in the garage */
+export type InsuranceType = 'tlo' | 'all_risk';
+export type FuelGradePolicy = 'ron90' | 'ron92';
+
 export interface OwnedVehicle {
   uid: string;
   catalogId: string;
@@ -256,8 +269,21 @@ export interface OwnedVehicle {
   resprayHold?: boolean;
   /** Share of the tank that is subsidised fuel (Pertalite or Biosolar), 0–1. Missing = normal fuel only. */
   subsidizedShare?: number;
-  /** Older saves: 'subsidized' meant a full Pertalite tank (now subsidizedShare = 1) */
-  fuelGrade?: 'standard' | 'subsidized';
+  /**
+   * Petrol policy: 'ron90' or 'ron92' (RON 92+). Missing = the default for the car.
+   * Older saves: 'subsidized' meant a full Pertalite tank (now subsidizedShare = 1).
+   */
+  fuelGrade?: FuelGradePolicy | 'standard' | 'subsidized';
+  /** Missing = 'tlo', which comes with ownership */
+  insuranceType?: InsuranceType;
+  /** Game day the paid All Risk year runs out */
+  insurancePaidUntilDay?: number;
+  /** In the workshop after a collision or water-hammer on its last trip */
+  repairHold?: 'body' | 'flood';
+  /** Condition the body repair gives back */
+  repairRestore?: number;
+  /** Pawned by a renter and being recovered. Whether it is ever found is only revealed at the end. */
+  repoHold?: { totalLoss: boolean; wear: number; tracked: boolean };
   /** Engine harmed by poor fuel (a non-LCGC car's breakdown on subsidised fuel): condition is capped at 50% and the next service is a costlier engine overhaul */
   fuelDamage?: boolean;
   registeredCityId?: string;
@@ -447,6 +473,7 @@ export interface LedgerEntry {
     | 'embezzlement'
     | 'relocation'
     | 'loan_settlement'
+    | 'insurance'
     | 'tax';
   description: string;
   amount: number;
@@ -487,6 +514,8 @@ export interface MarketEvent {
   startHour: number;
   endHour: number;
   effects: MarketEffects;
+  /** City a local event (flooding) hit */
+  cityId?: string;
 }
 
 /** 0 = not bought; levels are bought in order */
@@ -494,6 +523,8 @@ export type AutoDispatchLevel = 0 | 1 | 2 | 3 | 4;
 
 /** Purchased business upgrades and their switches */
 export interface UpgradesState {
+  /** GPS tracker and remote kill-switch fitted fleet-wide */
+  gpsTracker?: boolean;
   /** Highest auto-dispatch level owned */
   autoDispatchLevel: AutoDispatchLevel;
   /** Which owned level is running (an owned lower level can be chosen on purpose) */

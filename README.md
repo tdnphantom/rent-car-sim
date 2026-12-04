@@ -88,6 +88,7 @@ To restore: stop the server, move the current `data/` aside, extract the archive
 Sign in as the superuser and open **Menu → Players (admin)**:
 
 - **Players:** list accounts, reset passwords, delete accounts.
+- **Player Feedback Mailbox:** messages sent with the in-game **Feedback** button (one per player every 2 minutes). Mark them read or resolved, or delete them. They are stored in `data/game.db`.
 - **Global Notification:** a banner for everyone (Info, Warning, or Critical, which can't be dismissed).
 - **Force Logout:** saves and signs out all players.
 - **Maintenance Mode:** saves and signs out players and blocks their logins. On the maintenance screen, use **Superuser Login** to get back in.

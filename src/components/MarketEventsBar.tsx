@@ -96,7 +96,7 @@ export const MarketEventsBar: React.FC = () => {
               </span>
               {describeMarketEffects(e.effects).map((fx) => (
                 <span key={fx} className="rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-semibold">
-                  {fx}
+                  {t(fx)}
                 </span>
               ))}
               <span className="text-[10px] opacity-70">{formatDuration(e.endHour - now)}{' '}{t('left')}</span>

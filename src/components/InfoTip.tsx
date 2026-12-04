@@ -76,7 +76,7 @@ export const InfoTip: React.FC<{ text: string; label?: string }> = ({ text, labe
             style={{ position: 'fixed', top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: TIP_WIDTH }}
             className="pointer-events-none z-[1300] rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-left text-[11px] font-normal normal-case leading-relaxed tracking-normal text-slate-300 shadow-xl shadow-black/40"
           >
-            {text}
+            {t(text)}
           </span>,
           document.body
         )}

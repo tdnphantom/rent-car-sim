@@ -29,7 +29,9 @@ import {
   inHouseRepairHours,
   ROADSIDE_TIERS,
 } from '../engine/simulation';
+import { GpsTrackerPanel } from './GpsTrackerPanel';
 import { FinancialManagerPanel } from './FinancialManagerPanel';
+import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 import { MASTER_WORKSHOP_OVERHAUL_MULT, MECHANIC_MAX_LEVEL, LEGAL_ENTITIES, FM_RECOVERY_DAYS, FM_RECOVERY_SHARE_PER_LEVEL, getFmRecoveryShare } from '../data/legalConfig';
 import { useT } from '../i18n/useT';
@@ -118,7 +120,7 @@ const Switch: React.FC<{
 
 export const UpgradesView: React.FC = () => {
   const upgrades = useGameStore((s) => s.upgrades);
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const requests = useGameStore((s) => s.requests);
   const fleet = useGameStore((s) => s.fleet);
   const now = useGameStore((s) => s.totalHoursElapsed);
@@ -807,6 +809,8 @@ export const UpgradesView: React.FC = () => {
           </div>
         )}
       </section>
+
+      <GpsTrackerPanel />
 
       {/* Legal Counsel */}
       <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">

@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n/useT';
 import { KeyRound, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
-import { api, type AdminUser } from '../utils/api';
+import { api, type AdminUser, type FeedbackMessage } from '../utils/api';
+import { FeedbackMailbox } from './FeedbackMailbox';
+import { NoTranslate } from './NoTranslate';
 import { ModalShell, inputClass } from './ModalShell';
 import { ServerControls } from './ServerControls';
 
@@ -86,6 +88,21 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'players' | 'feedback'>('players');
+  const [feedback, setFeedback] = useState<FeedbackMessage[] | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const unread = feedback?.filter((m) => m.status === 'unread').length ?? 0;
+
+  // Loaded with the panel, so the unread badge shows before the mailbox is opened
+  const loadFeedback = useCallback(async () => {
+    if (!token) return;
+    setFeedbackError(null);
+    try {
+      setFeedback((await api.adminFeedback(token)).feedback);
+    } catch (err) {
+      setFeedbackError(err instanceof Error ? err.message : 'Could not load feedback.');
+    }
+  }, [token]);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -104,7 +121,8 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
     setDeleteId(null);
     setNotice(null);
     void load();
-  }, [open, load]);
+    void loadFeedback();
+  }, [open, load, loadFeedback]);
 
   const submitReset = async (e: React.FormEvent, user: AdminUser) => {
     e.preventDefault();
@@ -143,11 +161,33 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
     <ModalShell
       open={open}
       onClose={onClose}
-      title={t('Registered players')}
+      title={t('Admin panel')}
       icon={<ShieldCheck className="h-4 w-4 text-amber-400" />}
       widthClass="max-w-2xl"
     >
       <div className="min-h-0 overflow-y-auto">
+      <div role="tablist" className="mb-3 flex gap-1 border-b border-slate-800">
+        {(['players', 'feedback'] as const).map((id) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold ${
+              tab === id ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {id === 'players' ? t('Players & server') : t('Player Feedback Mailbox')}
+            {id === 'feedback' && unread > 0 && (
+              <NoTranslate className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{unread}</NoTranslate>
+            )}
+          </button>
+        ))}
+      </div>
+      {tab === 'feedback' ? (
+        <FeedbackMailbox messages={feedback} error={feedbackError} reload={loadFeedback} />
+      ) : (
+        <>
       <ServerControls />
       <div className="mb-3 flex items-center justify-between">
         <p className="text-[11px] text-slate-400">
@@ -168,7 +208,7 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
       )}
       {notice && (
         <p className="mb-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300">
-          {notice}
+          {t(notice)}
         </p>
       )}
 
@@ -253,6 +293,8 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
           </li>
         ))}
       </ul>
+        </>
+      )}
       </div>
     </ModalShell>
   );

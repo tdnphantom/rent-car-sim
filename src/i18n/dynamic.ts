@@ -10,6 +10,17 @@ type Rule = [RegExp, (m: RegExpMatchArray, t: Lookup) => string];
 const idLate = (suffix: string): string =>
   suffix.includes('amnesty') ? ' (Amnesti pajak: denda dibebaskan)' : suffix.replace('late penalty', 'denda keterlambatan');
 
+/** A trip phase inside a sentence, e.g. "driving to Kemang" */
+const idPhase = (phase: string): string =>
+  phase
+    .replace(/^stopped by the roadside$/i, 'berhenti di pinggir jalan')
+    .replace(/^driving to /i, 'menuju ')
+    .replace(/^returning to /i, 'kembali ke ')
+    .replace(/^local driving near /i, 'berkeliling di sekitar ')
+    .replace(/^parked at /i, 'parkir di ')
+    .replace(/destination$/i, 'tujuan')
+    .replace(/base$/i, 'pangkalan');
+
 const RULES: Rule[] = [
   // ── Ledger ──
   [/^Cash purchase: (.+)$/, (m) => `Pembelian tunai: ${m[1]}`],
@@ -158,6 +169,55 @@ const RULES: Rule[] = [
   [/^Auto-declined an extension for (.+?): offer (Rp [\d.,]+) was below the usual (Rp [\d.,]+)\.$/, (m) => `Perpanjangan untuk ${m[1]} ditolak otomatis: tawaran ${m[2]} di bawah biasanya ${m[3]}.`],
   [/^(.+?) kept its base rate at (.+?) \(already at its limit\)\.$/, (m) => `${m[1]} mempertahankan suku bunga dasar di ${m[2]} (sudah di batasnya).`],
   [/^(.+?) (raised|cut) its base rate from (.+?) to (.+?)\. New loans follow it\.$/, (m) => `${m[1]} ${m[2] === 'raised' ? 'menaikkan' : 'menurunkan'} suku bunga dasarnya dari ${m[3]} menjadi ${m[4]}. Pinjaman baru mengikutinya.`],
+
+  // ── Fleet risks ──
+  [/^Missing \/ Repo \((\d+)h\)$/, (m) => `Hilang / Penarikan (${m[1]} jam)`],
+  [/^Water-hammer engine repair( \(All Risk covered 70%\))?: (.+)$/, (m) => `Perbaikan mesin water hammer${m[1] ? ' (All Risk menanggung 70%)' : ''}: ${m[2]}`],
+  [/^Collision body repair( \(All Risk own-risk deductible\))?: (.+)$/, (m) => `Perbaikan bodi akibat tabrakan${m[1] ? ' (risiko sendiri All Risk)' : ''}: ${m[2]}`],
+  [/^Injector and fuel pump fouled by RON 90: (.+)$/, (m) => `Injektor dan pompa BBM kotor akibat RON 90: ${m[1]}`],
+  [/^All Risk annual (premium|renewal): (.+)$/, (m) => `${m[1] === 'premium' ? 'Premi tahunan' : 'Perpanjangan tahunan'} All Risk: ${m[2]}`],
+  [/^Total loss insurance payout: (.+)$/, (m) => `Pembayaran asuransi kehilangan total: ${m[1]}`],
+  [/^Loan settled from insurance: (.+)$/, (m) => `Pinjaman dilunasi dari asuransi: ${m[1]}`],
+  [/^(?:(.+?): )?Water-hammer in the flood\. Engine repair cost you (Rp [\d.]+); the car stays (\d+)h in the workshop after the trip\.$/, (m) => `${m[1] ? `${m[1]}: ` : ''}Water hammer saat banjir. Perbaikan mesin membebani Anda ${m[2]}; mobil ${m[3]} jam di bengkel setelah perjalanan.`],
+  [/^(?:(.+?): )?Fender bender: −(\d+)% condition\. Body repair cost you (Rp [\d.]+); the car goes to the workshop after the trip\.$/, (m) => `${m[1] ? `${m[1]}: ` : ''}Tabrakan ringan: kondisi −${m[2]}%. Perbaikan bodi membebani Anda ${m[3]}; mobil masuk bengkel setelah perjalanan.`],
+  [/^(.+?): engine knocking on RON 90 fouled the injectors\. Repair cost (Rp [\d.]+)\.$/, (m) => `${m[1]}: mesin ngelitik karena RON 90 mengotori injektor. Biaya perbaikan ${m[2]}.`],
+  [/^Rental scam: (.+?) pawned (.+?)\. No rent was paid\. The GPS tracker found it: police recovery in (\d+)h\.$/, (m) => `Penipuan sewa: ${m[1]} menggadaikan ${m[2]}. Sewa tidak dibayar. GPS menemukannya: diambil polisi dalam ${m[3]} jam.`],
+  [/^Rental scam: (.+?) pawned (.+?)\. No rent was paid\. Recovery will take about (\d+) days\.$/, (m) => `Penipuan sewa: ${m[1]} menggadaikan ${m[2]}. Sewa tidak dibayar. Pencarian sekitar ${m[3]} hari.`],
+  [/^Recovered: (.+) is back in the garage after the rental scam\.$/, (m) => `Ditemukan: ${m[1]} kembali ke garasi setelah penipuan sewa.`],
+  [/^(Engine|Body) repair finished: (.+) is back in the garage\.$/, (m) => `Perbaikan ${m[1] === 'Engine' ? 'mesin' : 'bodi'} selesai: ${m[2]} kembali ke garasi.`],
+  [/^(.+?): not enough cash to renew All Risk\. The car is back on TLO\.$/, (m) => `${m[1]}: kas tidak cukup untuk memperpanjang All Risk. Mobil kembali ke TLO.`],
+  [/^(.+) was never found\. Insurance paid (Rp [\d.]+)\.$/, (m) => `${m[1]} tidak pernah ditemukan. Asuransi membayar ${m[2]}.`],
+
+  // ── Roadside events (the phase may be stored with any capitals) ──
+  [/^(.+?) has a flat tire while (.+)\.$/, (m) => `${m[1]} bannya kempes saat ${idPhase(m[2])}.`],
+  [/^(.+?) is overheating while (.+)\.$/, (m) => `${m[1]} mengalami overheat saat ${idPhase(m[2])}.`],
+  [/^(.+?) shows a battery system warning and loses power while (.+)\.$/, (m) => `${m[1]} memunculkan peringatan sistem baterai dan kehilangan tenaga saat ${idPhase(m[2])}.`],
+  [/^(.+?) won't restart: the battery is dead\.$/, (m) => `${m[1]} tidak bisa dinyalakan: akinya soak.`],
+  [/^(.+?) ran out of (fuel|charge) while (.+)\.$/, (m) => `${m[1]} kehabisan ${m[2] === 'fuel' ? 'BBM' : 'daya'} saat ${idPhase(m[3])}.`],
+  [/^GPS reports gridlock on (.+)'s route\.$/, (m) => `GPS melaporkan macet total di rute ${m[1]}.`],
+  [/^(.+?) asks to keep (.+?) for one more day and offers (Rp [\d.]+)\.$/, (m) => `${m[1]} ingin memperpanjang ${m[2]} satu hari lagi dan menawarkan ${m[3]}.`],
+  [/^(Fuel|Battery) almost empty — it may stall before the trip ends$/, (m) => `${m[1] === 'Fuel' ? 'BBM' : 'Baterai'} hampir habis — mobil bisa mogok sebelum perjalanan selesai`],
+
+  // ── Market effect chips ──
+  [/^(Pertalite|Pertamax Green 95|Pertamax Turbo|Pertamax|Dexlite) ([+−-]\d+%)$/, (m) => `${m[1]} ${m[2]}`],
+  [/^Charging ([+−-]\d+%)$/, (m) => `Pengisian daya ${m[1]}`],
+  [/^Demand ([+−-]\d+%)$/, (m) => `Permintaan ${m[1]}`],
+  [/^Payouts ([+−-]\d+%)$/, (m) => `Bayaran ${m[1]}`],
+  [/^Road speed ([+−-]\d+%)$/, (m) => `Kecepatan jalan ${m[1]}`],
+  [/^Road incidents ×([\d.,]+)$/, (m) => `Insiden jalan ×${m[1]}`],
+  [/^Wear ([+−-]\d+%)$/, (m) => `Keausan ${m[1]}`],
+
+  // ── Court, relief, relocation, admin ──
+  [/^(Won|Lost) in court: (.+)$/, (m, t) => `${m[1] === 'Won' ? 'Menang' : 'Kalah'} di pengadilan: ${t(m[2])}`],
+  [/^You lost the case: (.+?)\. Damages paid and −3 reputation\.$/, (m, t) => `Anda kalah dalam perkara: ${t(m[1])}. Ganti rugi dibayar dan reputasi −3.`],
+  [/^(Remote relief|Relief logistics): (.+) → (.+)$/, (m) => `${m[1] === 'Remote relief' ? 'Bantuan daerah terpencil' : 'Logistik bantuan'}: ${m[2]} → ${m[3]}`],
+  [/^HQ relocation to (.+?): (\d+) cars? re-plated now \((.+)\)$/, (m) => `Pindah HQ ke ${m[1]}: ${m[2]} mobil langsung ganti pelat (${m[3]})`],
+  [/^HQ relocation to (.+?): old plates kept until their 5-year renewal$/, (m) => `Pindah HQ ke ${m[1]}: pelat lama dipakai sampai perpanjangan 5 tahun`],
+  [/^(\d+) cars? (?:is|are) out earning\. Nothing needs you right now\.$/, (m) => `${m[1]} mobil sedang menghasilkan. Belum ada yang perlu Anda lakukan.`],
+  [/^Before it sends a car, it waits (\d+)–(\d+) seconds \(at 1x speed\) and shows its pick on the booking\. Press Reject, or dispatch by hand, to take over\. Faster speeds shorten the wait\.$/, (m) => `Sebelum mengirim mobil, sistem menunggu ${m[1]}–${m[2]} detik (pada kecepatan 1x) dan menampilkan pilihannya di pesanan. Tekan Tolak, atau kirim manual, untuk mengambil alih. Kecepatan lebih tinggi mempersingkat jeda.`],
+  [/^Password for "(.+)" was reset\. They are signed out everywhere\.$/, (m) => `Kata sandi "${m[1]}" telah direset. Akun tersebut keluar dari semua perangkat.`],
+  [/^Account "(.+)" was deleted\.$/, (m) => `Akun "${m[1]}" telah dihapus.`],
+  [/^Server error \((\d+)\)$/, (m) => `Kesalahan server (${m[1]})`],
 
   // ── Toasts / messages ──
   [/^Dispatched booking for (.+)\.$/, (m) => `Pesanan dikirim untuk ${m[1]}.`],

@@ -34,6 +34,7 @@ import {
   getMarketModifiers,
   ROADSIDE_TIERS,
 } from '../engine/simulation';
+import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 import type { OwnedVehicle, TripEventOption } from '../types/game';
 import { getRoutePath, getSeaPort, splitAtPort, splitPathAtRatio } from '../utils/routes';
@@ -165,7 +166,7 @@ export const FleetMapView: React.FC = () => {
   const hqCity = getCityOrNeutral(hqCityId);
   const activityLog = useGameStore((s) => s.activityLog);
   const trafficMult = useMemo(() => getMarketModifiers(marketEvents).trafficMult, [marketEvents]);
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const speed = useGameStore((s) => s.speed);
   const autoPauseOnEvents = useGameStore((s) => s.autoPauseOnEvents);
   const setAutoPauseOnEvents = useGameStore((s) => s.setAutoPauseOnEvents);
@@ -438,7 +439,7 @@ export const FleetMapView: React.FC = () => {
                             <strong>{t('Client:')}</strong> <NoTranslate>{rental.customerName}</NoTranslate>
                           </p>
                           <p>
-                            <strong>{t('Route:')}</strong> {rental.destinationLabel}
+                            <strong>{t('Route:')}</strong> {t(rental.destinationLabel)}
                           </p>
                           <p>
                             <strong>{t('Status:')}</strong> {statusText} · {speedLabel}
@@ -458,7 +459,7 @@ export const FleetMapView: React.FC = () => {
                           </p>
                           {rental.alertMessage && (
                             <p className="mt-1 rounded bg-rose-100 p-1.5 font-semibold text-rose-700">
-                              {rental.alertMessage}
+                              {t(rental.alertMessage)}
                             </p>
                           )}
                           {rental.pendingEvent && (
@@ -573,7 +574,7 @@ export const FleetMapView: React.FC = () => {
                         {t('Dismiss')}
                       </button>
                     </div>
-                    <p className="mt-1 text-rose-300">{rental.alertMessage}</p>
+                    <p className="mt-1 text-rose-300">{t(rental.alertMessage ?? '')}</p>
                   </div>
                 ))}
               </div>
@@ -623,7 +624,7 @@ export const FleetMapView: React.FC = () => {
                         <NoTranslate>{vehicle.plateNumber}</NoTranslate>
                       </span>
                     </div>
-                    <p className="mt-0.5 truncate text-slate-400">{rental.destinationLabel}</p>
+                    <p className="mt-0.5 truncate text-slate-400">{t(rental.destinationLabel)}</p>
 
                     {/* Live speedometer */}
                     <div className="mt-2 flex items-center justify-between gap-2">

@@ -45,7 +45,9 @@ export const CompactVehicleRow: React.FC<CompactVehicleRowProps> = ({ vehicle, s
       ? { text: t('Ready'), cls: 'bg-emerald-500/15 text-emerald-300' }
       : vehicle.status === 'rented'
         ? { text: rental?.vip ? 'VIP' : t('On trip'), cls: 'bg-sky-500/15 text-sky-300' }
-        : { text: t('In service'), cls: 'bg-amber-500/15 text-amber-300' };
+        : vehicle.repoHold
+          ? { text: t(`Missing / Repo (${Math.ceil(vehicle.maintenanceRemainingHours ?? 0)}h)`), cls: 'bg-rose-500/25 text-rose-200' }
+          : { text: t('In service'), cls: 'bg-amber-500/15 text-amber-300' };
   const remote = Boolean(hqCityId && vehicle.registeredCityId && vehicle.registeredCityId !== hqCityId);
   const detail =
     vehicle.status === 'rented' && rental

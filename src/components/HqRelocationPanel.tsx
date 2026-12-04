@@ -5,6 +5,7 @@ import {
   calculateRelocationCost,
 } from '../engine/simulation';
 import { useT } from '../i18n/useT';
+import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 import { CityEffects } from './HqSetupModal';
 import { NoTranslate } from './NoTranslate';
@@ -17,7 +18,7 @@ const formatIDR = (n: number): string =>
 export const HqRelocationPanel: React.FC<{ onDone?: () => void }> = ({ onDone }) => {
   const t = useT();
   const fleet = useGameStore((s) => s.fleet);
-  const cash = useGameStore((s) => s.cash);
+  const cash = useBudget();
   const hqCityId = useGameStore((s) => s.hqCityId);
   const legalEntity = useGameStore((s) => s.legalEntity);
   const relocateHq = useGameStore((s) => s.relocateHq);
