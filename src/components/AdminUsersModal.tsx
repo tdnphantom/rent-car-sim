@@ -3,6 +3,7 @@ import { useT } from '../i18n/useT';
 import { KeyRound, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { api, type AdminUser, type FeedbackMessage } from '../utils/api';
+import { EventSender } from './EventSender';
 import { FeedbackMailbox } from './FeedbackMailbox';
 import { NoTranslate } from './NoTranslate';
 import { ModalShell, inputClass } from './ModalShell';
@@ -88,7 +89,7 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'players' | 'feedback'>('players');
+  const [tab, setTab] = useState<'players' | 'events' | 'feedback'>('players');
   const [feedback, setFeedback] = useState<FeedbackMessage[] | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const unread = feedback?.filter((m) => m.status === 'unread').length ?? 0;
@@ -166,8 +167,8 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
       widthClass="max-w-2xl"
     >
       <div className="min-h-0 overflow-y-auto">
-      <div role="tablist" className="mb-3 flex gap-1 border-b border-slate-800">
-        {(['players', 'feedback'] as const).map((id) => (
+      <div role="tablist" className="mb-3 flex flex-wrap gap-1 border-b border-slate-800">
+        {(['players', 'events', 'feedback'] as const).map((id) => (
           <button
             key={id}
             role="tab"
@@ -177,14 +178,16 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({ open, onClose 
               tab === id ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            {id === 'players' ? t('Players & server') : t('Player Feedback Mailbox')}
+            {id === 'players' ? t('Players & server') : id === 'events' ? t('Send events') : t('Player Feedback Mailbox')}
             {id === 'feedback' && unread > 0 && (
               <NoTranslate className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{unread}</NoTranslate>
             )}
           </button>
         ))}
       </div>
-      {tab === 'feedback' ? (
+      {tab === 'events' ? (
+        <EventSender users={users ?? []} />
+      ) : tab === 'feedback' ? (
         <FeedbackMailbox messages={feedback} error={feedbackError} reload={loadFeedback} />
       ) : (
         <>

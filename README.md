@@ -89,6 +89,8 @@ Sign in as the superuser and open **Menu → Players (admin)**:
 
 - **Players:** list accounts, reset passwords, delete accounts.
 - **Player Feedback Mailbox:** messages sent with the in-game **Feedback** button (one per player every 2 minutes). Mark them read or resolved, or delete them. They are stored in `data/game.db`.
+- **Announcements:** show a banner to everyone as still text, running text or one line at a time (each line is a separate item).
+- **Send events:** give all players or one player a cash gift, reputation bonus, VIP offer, relief mission or market event. Offline players get it when they return, within the waiting time you choose.
 - **Global Notification:** a banner for everyone (Info, Warning, or Critical, which can't be dismissed).
 - **Force Logout:** saves and signs out all players.
 - **Maintenance Mode:** saves and signs out players and blocks their logins. On the maintenance screen, use **Superuser Login** to get back in.

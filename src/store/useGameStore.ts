@@ -114,6 +114,7 @@ import {
 } from '../engine/simulation';
 import { CHEAT_CASH, resetMoneyCheats, useCheatStore } from './useCheatStore';
 import type {
+  PushedEvent,
   DailyFinance,
   DepositoPosition,
   ReksadanaFundType,
@@ -157,6 +158,9 @@ const VALID_SPEEDS: GameSpeed[] = [0, 0.5, 1, 2, 4, 12];
 /** Merged speeds (8x, 24x) never survive a reload: the buttons come back apart, on 4x */
 const isMergedSpeed = (speed: unknown): boolean => speed === 8 || speed === 24;
 /** Presses of the 4x button in a row that turn it into 12x */
+const MARKET_EVENT_KINDS: string[] = ['fuel_price_hike', 'fuel_price_cut', 'electricity_tariff_hike', 'holiday_rush', 'flooding', 'low_season'] satisfies MarketEventKind[];
+const readAppliedEvents = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string').slice(0, 100) : []);
+
 const TURBO_PRESSES = 3;
 const VALID_FREQUENCIES: EventFrequency[] = ['off', 'rare', 'normal', 'often'];
 
@@ -335,6 +339,8 @@ interface GameActions {
   cheatSpawnCharityMission: (tier?: 'regional' | 'remote') => ActionResult;
   /** Forgets the last relief offer so the 540-day cooldown no longer applies */
   cheatResetCharityCooldown: () => void;
+  /** Applies a superuser event once. 'later' = the company is not set up yet, so try again on the next check. */
+  applyServerEvent: (event: PushedEvent) => 'applied' | 'skipped' | 'duplicate' | 'later';
   exportSaveJson: () => string;
   importSaveJson: (rawJson: string) => ActionResult;
   resetGame: () => void;
@@ -642,6 +648,7 @@ function createInitialState(): GameState {
     legalCases: [],
     hqCityId: null,
     starterCarPending: true,
+    appliedServerEvents: [],
     legalEntity: 'personal',
     language: 'en',
     showCarImages: true,
@@ -2503,6 +2510,41 @@ export const useGameStore = create<GameStore>()(
         set({ vipBookings: [...state.vipBookings, createRandomVipBooking(state.totalHoursElapsed, state.hqCityId)] });
       },
 
+      applyServerEvent: (event) => {
+        const state = get();
+        const applied = state.appliedServerEvents ?? [];
+        if (applied.includes(event.id)) return 'duplicate';
+        if (!state.companyName.trim() || state.hqCityId === null) return 'later';
+        const day = getCurrentDay(state.totalHoursElapsed);
+        let patch: Partial<GameState> | null = null;
+        if (event.kind === 'cash_gift') {
+          const amount = Math.round(event.amount ?? 0);
+          if (amount > 0) {
+            patch = {
+              cash: state.cash + amount,
+              ledger: [{ id: `led-gift-${event.id}`, day, type: 'income', category: 'gift', description: 'Gift from the game admin', amount } satisfies LedgerEntry, ...state.ledger].slice(0, 200),
+            };
+          }
+        } else if (event.kind === 'reputation_bonus') {
+          const points = Math.round(event.amount ?? 0);
+          if (points > 0) patch = { reputation: Math.min(100, state.reputation + points) };
+        } else if (event.kind === 'vip_offer') {
+          patch = { vipBookings: [...state.vipBookings, createRandomVipBooking(state.totalHoursElapsed, state.hqCityId)] };
+        } else if (event.kind === 'relief_mission') {
+          if (!state.requests.some((r) => r.isCharityMission) && !state.fleet.some((v) => v.activeRental?.isCharityMission)) {
+            patch = {
+              requests: [createCharityRequest(state.totalHoursElapsed, state.hqCityId, 'regional', undefined, state.reputation >= CHARITY_VOLUNTEER_MIN_REPUTATION ? 'viral_csr' : 'reputation'), ...state.requests],
+              lastCharityEventDay: day,
+            };
+          }
+        } else if (MARKET_EVENT_KINDS.includes(event.kind) && (event.kind !== 'flooding' || isFloodProneCity(state.hqCityId))) {
+          const market = createMarketEvent(event.kind, state.totalHoursElapsed, undefined, state.hqCityId);
+          patch = { marketEvents: [...state.marketEvents.filter((e) => e.kind !== event.kind), market] };
+        }
+        set({ ...patch, appliedServerEvents: [event.id, ...applied].slice(0, 100) });
+        return patch ? 'applied' : 'skipped';
+      },
+
       cheatRefreshUsedLot: () => {
         const now = get().totalHoursElapsed;
         set({ usedListings: Array.from({ length: 9 }, () => createUsedListing(now, get().hqCityId)) });
@@ -2555,6 +2597,7 @@ export const useGameStore = create<GameStore>()(
           financeCursor,
           bankruptcyPromptDismissed,
           starterCarPending,
+          appliedServerEvents,
           tipsEnabled,
           tutorialSeen,
           dismissedTips,
@@ -2581,6 +2624,7 @@ export const useGameStore = create<GameStore>()(
             legalCases,
             hqCityId,
             starterCarPending,
+            appliedServerEvents,
             legalEntity,
             language,
             showCarImages,
@@ -2652,6 +2696,7 @@ export const useGameStore = create<GameStore>()(
             legalCases: Array.isArray(parsed.legalCases) ? parsed.legalCases : [],
             hqCityId: typeof parsed.hqCityId === 'string' && getCity(parsed.hqCityId) ? parsed.hqCityId : null,
             starterCarPending: readStarterPending(parsed),
+            appliedServerEvents: readAppliedEvents(parsed.appliedServerEvents),
             legalEntity: sanitizeLegalEntity(parsed.legalEntity),
             language: parsed.language === 'id' ? 'id' : 'en',
             showCarImages: parsed.showCarImages !== false,
@@ -2840,6 +2885,7 @@ export const useGameStore = create<GameStore>()(
         legalCases: state.legalCases,
         hqCityId: state.hqCityId,
         starterCarPending: state.starterCarPending,
+        appliedServerEvents: state.appliedServerEvents,
         legalEntity: state.legalEntity,
         language: state.language,
         showCarImages: state.showCarImages,

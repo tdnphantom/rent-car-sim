@@ -19,6 +19,7 @@ import { GuidedTour } from './components/GuidedTour';
 import { HudBar } from './components/HudBar';
 import { MarketEventsBar } from './components/MarketEventsBar';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { ServerEventModal } from './components/ServerEventModal';
 import { useIsMobile } from './utils/useIsMobile';
 import { AUTOSYNC_INTERVAL_MS, hasUnsyncedChanges, useAuthStore } from './store/useAuthStore';
 import { useGameStore } from './store/useGameStore';
@@ -368,6 +369,8 @@ function GameApp() {
       <CompanyModal open={needsCompanySetup} mode="setup" onClose={() => undefined} />
       <HqSetupModal open={needsHq} />
       <BankruptcyModal />
+      {/* Held back until setup and the tour are out of the way */}
+      {!needsCompanySetup && !needsHq && !tutorialOpen && <ServerEventModal />}
 
       <GuidedTour
         open={tutorialOpen}

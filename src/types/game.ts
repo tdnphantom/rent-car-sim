@@ -474,9 +474,22 @@ export interface LedgerEntry {
     | 'relocation'
     | 'loan_settlement'
     | 'insurance'
+    | 'gift'
     | 'tax';
   description: string;
   amount: number;
+}
+
+export type PushedEventKind = MarketEventKind | 'cash_gift' | 'reputation_bonus' | 'vip_offer' | 'relief_mission';
+
+/** An event the superuser sends to one player or everyone */
+export interface PushedEvent {
+  id: string;
+  kind: PushedEventKind;
+  /** Rupiah for a cash gift, points for a reputation bonus */
+  amount: number | null;
+  note: string;
+  createdAt: number;
 }
 
 /** How often seasonal/market events occur (set by the player) */
@@ -673,6 +686,8 @@ export interface GameState {
   dismissedTips: string[];
   /** A new company still waiting for its free starter car, handed over when the HQ is first chosen */
   starterCarPending?: boolean;
+  /** Superuser events already applied to this game, so a re-delivery cannot pay twice */
+  appliedServerEvents?: string[];
   /** Multi City option */
   hqCityId: string | null;
   legalEntity: LegalEntityType;

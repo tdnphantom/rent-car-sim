@@ -3,13 +3,15 @@ import { LogOut, Megaphone, Server } from 'lucide-react';
 import { useT } from '../i18n/useT';
 import { useAuthStore } from '../store/useAuthStore';
 import { useSystemStore } from '../store/useSystemStore';
-import { api, type AnnouncementSeverity, type SystemStatus } from '../utils/api';
+import { api, type AnnouncementSeverity, type AnnouncementStyle, type SystemStatus } from '../utils/api';
 import { inputClass } from './ModalShell';
 import { NoTranslate } from './NoTranslate';
 
 const formatWhen = (ms: number): string => new Date(ms).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' });
 
 const SEVERITY_LABEL: Record<AnnouncementSeverity, string> = { info: 'Info', warning: 'Warning', critical: 'Critical' };
+
+const STYLE_LABEL: Record<AnnouncementStyle, string> = { static: 'Still text', ticker: 'Running text', rotate: 'One line at a time' };
 
 const button = 'rounded-md px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40';
 const card = 'space-y-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3';
@@ -24,6 +26,7 @@ export const ServerControls: React.FC = () => {
   const apply = useSystemStore((s) => s.apply);
   const [message, setMessage] = useState('');
   const [severity, setSeverity] = useState<AnnouncementSeverity>('info');
+  const [style, setStyle] = useState<AnnouncementStyle>('ticker');
   const [maintenance, setMaintenance] = useState(false);
   const [maintenanceText, setMaintenanceText] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -84,7 +87,7 @@ export const ServerControls: React.FC = () => {
         className={card}
         onSubmit={(e) => {
           e.preventDefault();
-          if (message.trim()) void run((k) => api.adminAnnouncement(k, message, severity), 'Announcement sent to all players.');
+          if (message.trim()) void run((k) => api.adminAnnouncement(k, message, severity, style), 'Announcement sent to all players.');
         }}
       >
         <p className={heading}>{t('Global Notification')}</p>
@@ -93,12 +96,20 @@ export const ServerControls: React.FC = () => {
             {t('Showing now')} ({t(SEVERITY_LABEL[announcement.severity])}, <NoTranslate>{formatWhen(announcement.createdAt)}</NoTranslate>): <NoTranslate>{announcement.message}</NoTranslate>
           </p>
         )}
-        <input className={`${inputClass} w-full`} value={message} maxLength={300} onChange={(e) => setMessage(e.target.value)} placeholder={t('Message to all players')} aria-label={t('Message to all players')} />
+        <textarea className={`${inputClass} w-full`} rows={3} value={message} maxLength={600} onChange={(e) => setMessage(e.target.value)} placeholder={t('Message to all players')} aria-label={t('Message to all players')} />
+        <p className="text-[11px] text-slate-500">{t('Each line is a separate item, for example: what is new, what comes next.')}</p>
         <div className="flex flex-wrap gap-2">
           <select className={`${inputClass} w-auto`} value={severity} onChange={(e) => setSeverity(e.target.value as AnnouncementSeverity)} aria-label={t('Severity')}>
             {(Object.keys(SEVERITY_LABEL) as AnnouncementSeverity[]).map((s) => (
               <option key={s} value={s}>
                 {t(SEVERITY_LABEL[s])}
+              </option>
+            ))}
+          </select>
+          <select className={`${inputClass} w-auto`} value={style} onChange={(e) => setStyle(e.target.value as AnnouncementStyle)} aria-label={t('Display style')}>
+            {(Object.keys(STYLE_LABEL) as AnnouncementStyle[]).map((s) => (
+              <option key={s} value={s}>
+                {t(STYLE_LABEL[s])}
               </option>
             ))}
           </select>

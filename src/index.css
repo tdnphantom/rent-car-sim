@@ -280,3 +280,21 @@ select {
 @media (prefers-reduced-motion: reduce) {
   .speed-merged { animation: none; }
 }
+
+/* Announcement running text */
+.ticker { display: block; overflow: hidden; white-space: nowrap; }
+.ticker > span { display: inline-block; padding-left: 100%; animation: ticker-run linear infinite; }
+.ticker:hover > span, .ticker:active > span { animation-play-state: paused; }
+@keyframes ticker-run {
+  from { transform: translateX(0); }
+  to { transform: translateX(-100%); }
+}
+.ticker-fade { animation: ticker-fade 0.5s ease-out both; }
+@keyframes ticker-fade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticker { white-space: normal; }
+  .ticker > span { padding-left: 0; animation: none !important; }
+}

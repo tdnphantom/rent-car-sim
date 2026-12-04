@@ -23,6 +23,13 @@ const MAX_PASSWORD_LENGTH = 128;
 const FINAL_SAVE_WINDOW_MS = Number(process.env.FINAL_SAVE_WINDOW_MS) || 90_000;
 const ACTIVE_PLAYER_MS = 90_000;
 const MAX_NOTICE_LENGTH = 300;
+const MAX_ANNOUNCEMENT_LENGTH = 600;
+const ANNOUNCEMENT_STYLES = ['static', 'ticker', 'rotate'];
+const MARKET_EVENT_KINDS = ['fuel_price_hike', 'fuel_price_cut', 'electricity_tariff_hike', 'holiday_rush', 'flooding', 'low_season'];
+const PUSH_EVENT_KINDS = [...MARKET_EVENT_KINDS, 'cash_gift', 'reputation_bonus', 'vip_offer', 'relief_mission'];
+/** Kinds that carry a number, with the range the superuser may send */
+const PUSH_AMOUNTS = { cash_gift: [100_000, 10_000_000_000], reputation_bonus: [1, 50] };
+const PUSH_EXPIRY_HOURS = [1, 24, 168];
 const SEVERITIES = ['info', 'warning', 'critical'];
 const FEEDBACK_CATEGORIES = ['suggestion', 'bug', 'balance', 'other'];
 const FEEDBACK_STATUSES = ['unread', 'read', 'resolved'];
@@ -63,6 +70,19 @@ db.exec(`
     created_at   INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS feedback_by_user ON feedback_messages (user_id, created_at);
+  CREATE TABLE IF NOT EXISTS pushed_events (
+    id           TEXT PRIMARY KEY,
+    batch_id     TEXT NOT NULL,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_all   INTEGER NOT NULL DEFAULT 0,
+    kind         TEXT NOT NULL,
+    amount       INTEGER,
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    delivered_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS pushed_by_user ON pushed_events (user_id, delivered_at);
   CREATE TABLE IF NOT EXISTS system_state (
     id    INTEGER PRIMARY KEY CHECK (id = 1),
     value TEXT NOT NULL
@@ -115,6 +135,25 @@ const q = {
   countUnreadFeedback: db.prepare("SELECT COUNT(*) AS n FROM feedback_messages WHERE status = 'unread'"),
   setFeedbackStatus: db.prepare('UPDATE feedback_messages SET status = ? WHERE id = ?'),
   deleteFeedback: db.prepare('DELETE FROM feedback_messages WHERE id = ?'),
+  listPlayerIds: db.prepare("SELECT id FROM users WHERE role != 'superuser'"),
+  insertPush: db.prepare(
+    `INSERT INTO pushed_events (id, batch_id, user_id, target_all, kind, amount, note, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ),
+  pendingPushes: db.prepare(
+    `SELECT id, kind, amount, note, created_at AS createdAt FROM pushed_events
+     WHERE user_id = ? AND delivered_at IS NULL AND expires_at > ? ORDER BY created_at LIMIT 10`
+  ),
+  ackPush: db.prepare('UPDATE pushed_events SET delivered_at = ? WHERE id = ? AND user_id = ? AND delivered_at IS NULL'),
+  listPushBatches: db.prepare(
+    `SELECT p.batch_id AS batchId, p.kind, p.amount, p.note, p.created_at AS createdAt, MAX(p.expires_at) AS expiresAt,
+            p.target_all AS targetAll, MIN(u.username) AS username,
+            COUNT(*) AS total, COUNT(p.delivered_at) AS delivered,
+            SUM(CASE WHEN p.delivered_at IS NULL AND p.expires_at > ? THEN 1 ELSE 0 END) AS waiting
+     FROM pushed_events p JOIN users u ON u.id = p.user_id
+     GROUP BY p.batch_id ORDER BY p.created_at DESC LIMIT 20`
+  ),
+  cancelPushBatch: db.prepare('UPDATE pushed_events SET expires_at = 0 WHERE batch_id = ? AND delivered_at IS NULL AND expires_at > ?'),
   readSystem: db.prepare('SELECT value FROM system_state WHERE id = 1'),
   writeSystem: db.prepare('INSERT INTO system_state (id, value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value'),
 };
@@ -160,6 +199,16 @@ function publicStatus() {
 }
 
 const cleanText = (value) => (typeof value === 'string' ? value.trim().slice(0, MAX_NOTICE_LENGTH) : '');
+
+/** Announcements keep their line breaks: each line is one item of the running or rotating text */
+const cleanAnnouncement = (value) =>
+  typeof value === 'string'
+    ? value.split('\n').map((line) => line.trim()).filter(Boolean).join('\n').slice(0, MAX_ANNOUNCEMENT_LENGTH).trim()
+    : '';
+
+const listPushBatches = () => ({
+  batches: q.listPushBatches.all(Date.now()).map((b) => ({ ...b, targetAll: Boolean(b.targetAll), username: b.targetAll ? null : b.username })),
+});
 
 // ---------------------------------------------------------------- feedback
 
@@ -376,8 +425,11 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/system/status' && method === 'GET') {
     // A signed-in client's poll is what counts it as active
     const session = findSession(req);
-    if (session && revokedSince(session.user) === null) q.touchSession.run(Date.now(), session.token);
-    return sendJson(res, 200, publicStatus());
+    const live = session && revokedSince(session.user) === null;
+    if (live) q.touchSession.run(Date.now(), session.token);
+    // Events the superuser sent to this player ride along with the regular status check
+    const events = live && session.user.role !== 'superuser' ? q.pendingPushes.all(session.user.id, Date.now()) : [];
+    return sendJson(res, 200, { ...publicStatus(), events });
   }
 
   if (pathname === '/api/register' && method === 'POST') {
@@ -482,11 +534,62 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/admin/announcement' && method === 'POST') {
     requireUser(req, 'superuser');
     const body = await readJson(req);
-    const message = cleanText(body.message);
+    const message = cleanAnnouncement(body.message);
+    const style = body.style ?? 'static';
     if (message && !SEVERITIES.includes(body.severity)) throw new HttpError(400, 'severity must be info, warning or critical');
-    system.announcement = message ? { id: crypto.randomUUID(), message, severity: body.severity, createdAt: Date.now() } : null;
+    if (message && !ANNOUNCEMENT_STYLES.includes(style)) throw new HttpError(400, 'style must be static, ticker or rotate');
+    system.announcement = message ? { id: crypto.randomUUID(), message, severity: body.severity, style, createdAt: Date.now() } : null;
     saveSystem();
     return sendJson(res, 200, publicStatus());
+  }
+
+  if (pathname === '/api/events/ack' && method === 'POST') {
+    const { user } = requireUser(req);
+    const body = await readJson(req);
+    const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string').slice(0, 20) : [];
+    const now = Date.now();
+    // Only the receiver's own rows can be marked
+    for (const id of ids) q.ackPush.run(now, id, user.id);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (pathname === '/api/admin/events' && method === 'GET') {
+    requireUser(req, 'superuser');
+    return sendJson(res, 200, listPushBatches());
+  }
+
+  if (pathname === '/api/admin/events' && method === 'POST') {
+    requireUser(req, 'superuser');
+    const body = await readJson(req);
+    if (!PUSH_EVENT_KINDS.includes(body.kind)) throw new HttpError(400, 'Unknown event.');
+    const range = PUSH_AMOUNTS[body.kind];
+    if (range && !(Number.isInteger(body.amount) && body.amount >= range[0] && body.amount <= range[1])) {
+      throw new HttpError(400, `The amount must be a whole number from ${range[0]} to ${range[1]}.`);
+    }
+    if (!PUSH_EXPIRY_HOURS.includes(body.expiresInHours)) throw new HttpError(400, 'Choose how long the event waits.');
+    const all = body.target === 'all';
+    let userIds;
+    if (all) userIds = q.listPlayerIds.all().map((u) => u.id);
+    else {
+      const target = Number.isInteger(body.target) ? q.userById.get(body.target) : undefined;
+      if (!target) throw new HttpError(404, 'User not found');
+      if (target.role === 'superuser') throw new HttpError(400, 'Events go to players, not to the superuser.');
+      userIds = [target.id];
+    }
+    if (userIds.length === 0) throw new HttpError(400, 'There are no players yet.');
+    const now = Date.now();
+    const batchId = crypto.randomUUID();
+    for (const userId of userIds) {
+      q.insertPush.run(crypto.randomUUID(), batchId, userId, all ? 1 : 0, body.kind, range ? body.amount : null, cleanText(body.note), now, now + body.expiresInHours * 3_600_000);
+    }
+    return sendJson(res, 201, listPushBatches());
+  }
+
+  const batchId = pathname.match(/^\/api\/admin\/events\/([0-9a-f-]{36})$/)?.[1];
+  if (batchId && method === 'DELETE') {
+    requireUser(req, 'superuser');
+    if (q.cancelPushBatch.run(batchId, Date.now()).changes === 0) throw new HttpError(404, 'Nothing left to cancel.');
+    return sendJson(res, 200, listPushBatches());
   }
 
   if (pathname === '/api/admin/force-logout' && method === 'POST') {

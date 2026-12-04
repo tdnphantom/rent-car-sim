@@ -1,3 +1,5 @@
+import type { PushedEvent, PushedEventKind } from '../types/game';
+
 /** Thin client for the game server (server/index.mjs). Everything is under /api. */
 
 export type UserRole = 'player' | 'superuser';
@@ -11,9 +13,26 @@ export interface Session {
 }
 
 export type AnnouncementSeverity = 'info' | 'warning' | 'critical';
+export type AnnouncementStyle = 'static' | 'ticker' | 'rotate';
+
+export interface PushBatch {
+  batchId: string;
+  kind: PushedEventKind;
+  amount: number | null;
+  note: string;
+  createdAt: number;
+  expiresAt: number;
+  targetAll: boolean;
+  username: string | null;
+  total: number;
+  delivered: number;
+  waiting: number;
+}
 
 export interface SystemStatus {
-  announcement: { id: string; message: string; severity: AnnouncementSeverity; createdAt: number } | null;
+  announcement: { id: string; message: string; severity: AnnouncementSeverity; style?: AnnouncementStyle; createdAt: number } | null;
+  /** Superuser events waiting for the signed-in player */
+  events?: PushedEvent[];
   maintenanceMode: boolean;
   maintenanceMessage: string;
   forceLogoutAfter: number;
@@ -101,8 +120,13 @@ export const api = {
   logout: (token: string) => request<{ ok: true }>('POST', '/logout', token, {}),
   me: (token: string) => request<{ username: string; role: UserRole; startedAt?: number }>('GET', '/me', token),
   systemStatus: (token?: string | null) => request<SystemStatus>('GET', '/system/status', token),
-  adminAnnouncement: (token: string, message: string, severity: AnnouncementSeverity) =>
-    request<SystemStatus>('POST', '/admin/announcement', token, { message, severity }),
+  adminAnnouncement: (token: string, message: string, severity: AnnouncementSeverity, style: AnnouncementStyle = 'static') =>
+    request<SystemStatus>('POST', '/admin/announcement', token, { message, severity, style }),
+  ackEvents: (token: string, ids: string[]) => request<{ ok: true }>('POST', '/events/ack', token, { ids }),
+  adminEvents: (token: string) => request<{ batches: PushBatch[] }>('GET', '/admin/events', token),
+  adminSendEvent: (token: string, event: { kind: PushedEventKind; target: 'all' | number; amount?: number; note: string; expiresInHours: number }) =>
+    request<{ batches: PushBatch[] }>('POST', '/admin/events', token, event),
+  adminCancelEvent: (token: string, batchId: string) => request<{ batches: PushBatch[] }>('DELETE', `/admin/events/${batchId}`, token),
   adminForceLogout: (token: string) => request<SystemStatus>('POST', '/admin/force-logout', token, {}),
   adminMaintenance: (token: string, maintenanceMode: boolean, maintenanceMessage: string) =>
     request<SystemStatus>('POST', '/admin/maintenance', token, { maintenanceMode, maintenanceMessage }),
