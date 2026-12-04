@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+.env
+data/
+data-backup/
+backup/
+*.bak
+*.bak2025data
