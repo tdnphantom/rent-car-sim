@@ -318,7 +318,8 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
         <>
           <p><Rich>{t('**Car Visuals** (the car icon beside the language switch) shows or hides the car drawings on Dealership and Garage cards.')}</Rich></p>
           <p><Rich>{t('**Save** stores your game in your account (it also does this every minute). **Help** reopens this tour, **EN | ID** switches the language (English or Bahasa Indonesia), and the sun/moon switches **light and dark mode**. The **menu** button holds Settings, your company name, colour and **HQ relocation**, save files, starting a new game and signing out.')}</Rich></p>
-          <p><Rich>{t('The server admin may post a **notice** at the top of the screen. Before **maintenance**, the game pauses, saves to your account and signs you out; sign in again once it is over.')}</Rich></p>
+          <p><Rich>{t('The server admin may post a **notice** at the top of the screen, sometimes as **running text** or lines taking turns; hold it (or point at it) to pause the running text. Before **maintenance**, the game pauses, saves to your account and signs you out; sign in again once it is over.')}</Rich></p>
+          <p><Rich>{t('The admin can also send **events**: a cash or reputation gift, a VIP or relief offer, or a market event such as a holiday rush. A **News from the game admin** pop-up tells you what arrived. If you are away, it reaches you when you return, as long as the admin is still holding it.')}</Rich></p>
           <p><Rich>{t('Got an idea, found a bug, or think something is unfair? Press **Feedback** next to **Help** (on a phone it is in the **menu**) and write to the game owner. Your account name and a snapshot of your company go with it. You can send one message every **2 minutes**.')}</Rich></p>
         </>
       ),
