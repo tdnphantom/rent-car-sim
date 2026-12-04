@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MapPinned } from 'lucide-react';
+import { MapPinned, Sparkles } from 'lucide-react';
 import { DEFAULT_STARTER } from '../data/legalConfig';
 import { CITIES } from '../engine/simulation';
 import { useT } from '../i18n/useT';
@@ -66,6 +66,7 @@ export const HqSetupModal: React.FC<{ open: boolean }> = ({ open }) => {
   // Only a company being founded gets a background; older saves that merely lack an HQ do not
   const founding = useGameStore((s) => s.starterCarPending === true && s.fleet.length === 0);
   const [difficulty, setDifficulty] = useState(DEFAULT_STARTER);
+  const [backgroundDone, setBackgroundDone] = useState(false);
   const [picked, setPicked] = useState<string>(CITIES[0]?.id ?? '');
   const [error, setError] = useState<string | null>(null);
 
@@ -74,8 +75,32 @@ export const HqSetupModal: React.FC<{ open: boolean }> = ({ open }) => {
     if (!res.ok) setError(res.error ?? t('Could not set the HQ.'));
   };
 
+  // A new company picks its background first, on its own screen, then the HQ city
+  if (founding && !backgroundDone) {
+    return (
+      <ModalShell
+        key="background"
+        open={open}
+        onClose={() => undefined}
+        dismissible={false}
+        title={t('Choose your starter background')}
+        icon={<Sparkles className="h-4 w-4 text-sky-400" />}
+        widthClass="max-w-3xl"
+      >
+        <p className="mb-3 text-xs text-slate-400">{t('It decides your starting cash and your free first car. You cannot change it later.')}</p>
+        <StarterPicker value={difficulty} onChange={setDifficulty} />
+        <div className="mt-4 flex justify-end">
+          <button onClick={() => setBackgroundDone(true)} className="rounded-lg bg-sky-600 px-5 py-2 text-xs font-semibold text-white hover:bg-sky-500">
+            {t('Next: choose HQ city')}
+          </button>
+        </div>
+      </ModalShell>
+    );
+  }
+
   return (
     <ModalShell
+      key="hq"
       open={open}
       onClose={() => undefined}
       dismissible={false}
@@ -83,13 +108,6 @@ export const HqSetupModal: React.FC<{ open: boolean }> = ({ open }) => {
       icon={<MapPinned className="h-4 w-4 text-sky-400" />}
       widthClass="max-w-3xl"
     >
-      {founding && (
-        <section className="mb-4">
-          <h3 className="mb-2 text-xs font-bold text-slate-200">{t('Starter Background')}</h3>
-          <StarterPicker value={difficulty} onChange={setDifficulty} />
-          <h3 className="mt-4 text-xs font-bold text-slate-200">{t('HQ city')}</h3>
-        </section>
-      )}
       <p className="text-xs text-slate-400">
         {t('Your HQ city sets your licence plate, where customers book trips, and your payouts, fuel burn, wear and tax. You can move later, for a fee.')}
         {carCount > 0 && (
@@ -132,7 +150,12 @@ export const HqSetupModal: React.FC<{ open: boolean }> = ({ open }) => {
         </p>
       )}
 
-      <div className="mt-4 flex justify-end">
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {founding && (
+          <button onClick={() => setBackgroundDone(false)} className="mr-auto rounded-lg border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800">
+            {t('Back')}
+          </button>
+        )}
         <button
           onClick={confirm}
           className="rounded-lg bg-sky-600 px-5 py-2 text-xs font-semibold text-white hover:bg-sky-500"

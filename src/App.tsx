@@ -367,7 +367,7 @@ function GameApp() {
 
       <ToastHost />
       <CompanyModal open={needsCompanySetup} mode="setup" onClose={() => undefined} />
-      <HqSetupModal open={needsHq} />
+      {needsHq && <HqSetupModal open />}
       <BankruptcyModal />
       {/* Held back until setup and the tour are out of the way */}
       {!needsCompanySetup && !needsHq && !tutorialOpen && <ServerEventModal />}
