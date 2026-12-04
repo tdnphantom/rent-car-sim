@@ -72,7 +72,7 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       target: 'hud-cash',
       title: t('Your money'),
       body: (
-        <p><Rich>{t('This is your **cash**. You start with Rp 100.000.000. Buying cars, fuel, repairs and loan installments take it down. Rentals bring it back up. It is a small start, so finance your first cars. Cash can go negative, but late installments then cost reputation, and below **−Rp 20.000.000** with no credit left, the game offers you a fresh start.')}</Rich></p>
+        <p><Rich>{t('This is your **cash**. You start with Rp 100.000.000 and one new car. Buying cars, fuel, repairs and loan installments take it down. Rentals bring it back up. It is a small start, so finance your next cars. Cash can go negative, but late installments then cost reputation, and below **−Rp 20.000.000** with no credit left, the game offers you a fresh start.')}</Rich></p>
       ),
     },
     {
@@ -109,10 +109,10 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
     {
       id: 'go-dealership',
       target: 'tab-dealership',
-      title: t('Step 1: get a car'),
+      title: t('Step 1: visit the dealership'),
       clickToAdvance: true,
       body: (
-        <p><Rich>{t('You can\'t rent out cars you don\'t own. Press the highlighted **Dealership** tab to go shopping.')}</Rich></p>
+        <p><Rich>{t('Your company already owns **one new car**, a free gift to get you started. More cars mean more income. Press the highlighted **Dealership** tab to see what is for sale.')}</Rich></p>
       ),
     },
     {
@@ -189,31 +189,29 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       tab: 'dealership',
       clickToAdvance: true,
       title: t('Back to New Cars'),
-      body: <p><Rich>{t('Press **New Cars** to go back. For your first car, new is the simplest choice.')}</Rich></p>,
+      body: <p><Rich>{t('Press **New Cars** to go back. When in doubt, new is the simplest choice.')}</Rich></p>,
       skipLabel: t('Skip'),
     },
     {
       id: 'buy',
       target: 'dealer-buy',
       tab: 'dealership',
-      title: t('Buy your first car'),
-      until: (f) => f.fleetCount > 0,
-      skipLabel: t("I'll buy later"),
+      title: t('Buying your next car'),
       body: (
         <>
-          <p><Rich>{t('This is an affordable automatic, a good first car. **Buy Cash** pays the full price now. **Finance** lets you pay a part now (down payment) and the rest in monthly installments. You pick the **bank**: each lends at the **Bank Nusantara** base rate plus its own spread, and the better banks need more reputation.')}</Rich></p>
-          <p><Rich>{t('**Press Buy Cash** on the highlighted card to get your first car.')}</Rich></p>
+          <p><Rich>{t('**Buy Cash** pays the full price now. **Finance** lets you pay a part now (down payment) and the rest in monthly installments. You pick the **bank**: each lends at the **Bank Nusantara** base rate plus its own spread, and the better banks need more reputation.')}</Rich></p>
+          <p><Rich>{t('No need to buy now: your first car is ready to earn. Come back when you can afford to grow.')}</Rich></p>
         </>
       ),
     },
     {
       id: 'go-garage',
       target: 'tab-garage',
-      title: t('Step 2: use the car'),
+      title: t('Step 2: use your car'),
       clickToAdvance: true,
       skipLabel: t('Skip'),
       body: (
-        <p><Rich>{t('Nice! Now go to the **Garage** tab, where your cars and customer bookings live.')}</Rich></p>
+        <p><Rich>{t('Now go to the **Garage** tab, where your cars and customer bookings live.')}</Rich></p>
       ),
     },
     {
@@ -248,6 +246,7 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
           <p><Rich>{t('Accidents are likelier in **rush hour**, on **rural or highland** roads and with a car below **60%** condition. The car finishes the trip, then spends **1–2 days** in the workshop, which gives back the condition the crash took.')}</Rich></p>
           <p><Rich>{t('Petrol cars let you pick **RON 90** or **RON 92+**. **RON 92+** costs **15%** more at every refuel and is the default for **SUV, 4x4, Luxury** and cars from **Rp 350 juta**. On RON 90 those engines **knock**: **40%** faster wear and now and then a fouled injector (**Rp 2,5–8 juta**).')}</Rich></p>
           <p><Rich>{t('In **Jakarta, Semarang and Surabaya**, a **Banjir** can last **2–4 days**. **SUV and 4x4** bookings then pay **25%** more, but a petrol or diesel **LCGC or City Car** sent out risks **water-hammer**: **Rp 15–35 juta** and **3 days** in the workshop. All Risk covers **70%** of it, TLO nothing. Auto-dispatch keeps low cars without All Risk at home.')}</Rich></p>
+          <p><Rich>{t('**Safety net:** while your cash is under **Rp 50 juta**, there are no crashes, no water-hammer and no pawned cars, so you can recover.')}</Rich></p>
           <p><Rich>{t('A rental of **2 days or more** carries a small risk (higher for **MPV, SUV and Luxury**) that the renter **pawns the car**: no rent, **5–10 days** missing and **35%** condition lost, or never found and insurance pays **85%** of its new price. The **GPS Tracker & Kill-Switch** in Upgrades (**Rp 18 juta**, PT **Rp 35 juta**) brings it back in **24 hours** (**12** with a Corporate Lawyer) with only **5%** wear.')}</Rich></p>
         </>
       ),

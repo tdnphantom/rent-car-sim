@@ -2,7 +2,7 @@ import {
   DAYS_PER_YEAR, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
+import { DAYS_PER_PLATE_CYCLE, STARTER_VEHICLE_ID, DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
 import {
   advanceFinancialManager,
   advanceSimulationTick,
@@ -431,6 +431,40 @@ function fleetCapError(state: GameState): string | null {
 /** Tax-cycle fields for a car registered today */
 const taxCycleFor = (day: number) => ({ registeredDay: day, lastAnnualTaxDay: day, lastPlateRenewalDay: day });
 
+/** The starter's first annual tax falls due 365 days from today and its first plate renewal 1825 days from today */
+const starterTaxCycle = (day: number) => ({
+  registeredDay: day,
+  lastAnnualTaxDay: day + (365 - DAYS_PER_YEAR),
+  lastPlateRenewalDay: day + (1825 - DAYS_PER_PLATE_CYCLE),
+});
+
+/** The free, brand-new first car of a company: company paint, HQ plate, tax cycles starting today */
+function createStarterVehicle(state: GameState, cityId: string, platePrefix: string): OwnedVehicle | null {
+  const catalog = getCatalogItem(STARTER_VEHICLE_ID);
+  if (!catalog) return null;
+  return {
+    uid: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    catalogId: catalog.id,
+    plateNumber: generatePlateNumber(platePrefix),
+    odometerKm: 0,
+    condition: 100,
+    fuelLevel: 100,
+    status: 'idle',
+    insuranceType: 'tlo',
+    fuelGrade: 'ron90',
+    modelYear: catalog.year,
+    purchasedAtHour: state.totalHoursElapsed,
+    ageYearsAtPurchase: 0,
+    paintColor: state.companyColor,
+    registeredCityId: cityId,
+    ...starterTaxCycle(getCurrentDay(state.totalHoursElapsed)),
+  };
+}
+
+/** Saves without the marker only qualify while nothing has happened in them yet */
+const readStarterPending = (save: Partial<GameState>): boolean =>
+  typeof save.starterCarPending === 'boolean' ? save.starterCarPending : !save.hqCityId && !save.fleet?.length && !save.ledger?.length;
+
 function vehicleFromListing(listing: UsedCarListing, now: number, day: number): OwnedVehicle {
   return {
     ...taxCycleFor(day),
@@ -607,6 +641,7 @@ function createInitialState(): GameState {
     vipBookings: [],
     legalCases: [],
     hqCityId: null,
+    starterCarPending: true,
     legalEntity: 'personal',
     language: 'en',
     showCarImages: true,
@@ -830,15 +865,20 @@ export const useGameStore = create<GameStore>()(
         if (!city) return { ok: false, error: 'Unknown city.' };
         if (state.hqCityId !== null) return { ok: false, error: 'Your HQ is already set. Use relocation to move it.' };
         const day = getCurrentDay(state.totalHoursElapsed);
+        const starter = state.starterCarPending && state.fleet.length === 0 ? createStarterVehicle(state, city.id, city.platePrefix) : null;
         set({
           hqCityId: city.id,
+          starterCarPending: false,
           // Cars you already own keep their place in the garage; their plates just take the city's code (free)
-          fleet: state.fleet.map((v) => ({
-            ...v,
-            plateNumber: retagPlate(v.plateNumber, city.platePrefix),
-            registeredCityId: city.id,
-            ...taxCycleFor(day),
-          })),
+          fleet: [
+            ...state.fleet.map((v) => ({
+              ...v,
+              plateNumber: retagPlate(v.plateNumber, city.platePrefix),
+              registeredCityId: city.id,
+              ...taxCycleFor(day),
+            })),
+            ...(starter ? [starter] : []),
+          ],
         });
         return { ok: true };
       },
@@ -2514,6 +2554,7 @@ export const useGameStore = create<GameStore>()(
           financeDaily,
           financeCursor,
           bankruptcyPromptDismissed,
+          starterCarPending,
           tipsEnabled,
           tutorialSeen,
           dismissedTips,
@@ -2539,6 +2580,7 @@ export const useGameStore = create<GameStore>()(
             vipBookings,
             legalCases,
             hqCityId,
+            starterCarPending,
             legalEntity,
             language,
             showCarImages,
@@ -2609,6 +2651,7 @@ export const useGameStore = create<GameStore>()(
             vipBookings: Array.isArray(parsed.vipBookings) ? parsed.vipBookings : [],
             legalCases: Array.isArray(parsed.legalCases) ? parsed.legalCases : [],
             hqCityId: typeof parsed.hqCityId === 'string' && getCity(parsed.hqCityId) ? parsed.hqCityId : null,
+            starterCarPending: readStarterPending(parsed),
             legalEntity: sanitizeLegalEntity(parsed.legalEntity),
             language: parsed.language === 'id' ? 'id' : 'en',
             showCarImages: parsed.showCarImages !== false,
@@ -2755,6 +2798,7 @@ export const useGameStore = create<GameStore>()(
           vipBookings: Array.isArray(saved.vipBookings) ? saved.vipBookings : [],
           legalCases: Array.isArray(saved.legalCases) ? saved.legalCases : [],
           hqCityId: typeof saved.hqCityId === 'string' && getCity(saved.hqCityId) ? saved.hqCityId : null,
+          starterCarPending: persisted ? readStarterPending(saved) : current.starterCarPending,
           legalEntity: sanitizeLegalEntity(saved.legalEntity),
           language: saved.language === 'id' ? 'id' : 'en',
           showCarImages: saved.showCarImages !== false,
@@ -2795,6 +2839,7 @@ export const useGameStore = create<GameStore>()(
         vipBookings: state.vipBookings,
         legalCases: state.legalCases,
         hqCityId: state.hqCityId,
+        starterCarPending: state.starterCarPending,
         legalEntity: state.legalEntity,
         language: state.language,
         showCarImages: state.showCarImages,

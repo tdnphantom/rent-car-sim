@@ -9,6 +9,7 @@ import {
   ALL_RISK_DEDUCTIBLE_IDR,
   ALL_RISK_FLOOD_COVER,
   ALL_RISK_PREMIUM_RATE,
+  MERCY_CASH_FLOOR_IDR,
   COLLISION_CHANCE_PER_KM,
   COLLISION_CONDITION_LOSS,
   COLLISION_HIGHLAND_MULT,
@@ -1156,6 +1157,9 @@ export const isFloodVulnerable = (spec: VehicleCatalogItem | undefined): boolean
 
 export const getFloodPayoutMult = (spec: VehicleCatalogItem | undefined, flooded: boolean | undefined): number =>
   flooded && isFloodImmune(spec) ? FLOOD_PAYOUT_MULT : 1;
+
+/** Mercy floor: a company short of cash is spared crashes, water-hammer and pawned cars while it recovers */
+export const isUnderMercyFloor = (cash: number): boolean => cash < MERCY_CASH_FLOOR_IDR;
 
 export const applyFloodBonus = (payout: number, spec: VehicleCatalogItem | undefined, flooded: boolean | undefined): number => {
   const mult = getFloodPayoutMult(spec, flooded);
@@ -4012,7 +4016,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
 
         if (trip.floodRisk) {
           trip = { ...trip, floodRisk: undefined };
-          if (Math.random() < WATER_HAMMER_CHANCE) {
+          if (!isUnderMercyFloor(cash) && Math.random() < WATER_HAMMER_CHANCE) {
             const hit = applyWaterHammer(vehicle, spec, trip);
             bill('flood', 'maintenance', hit.ledger, hit.cost);
             trip = hit.rental;
@@ -4023,6 +4027,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
         const rushHour = getTrafficFactor(nextHours) < 0.45;
         const highland = city.terrainType === 'rural_highland' || Boolean(trip.highland);
         if (
+          !isUnderMercyFloor(cash) &&
           !rental.isCharityMission &&
           trip.repairDue?.bodyHours === undefined &&
           Math.random() < 1 - Math.pow(1 - getCollisionChancePerKm(rental.startCondition ?? vehicle.condition, rushHour, highland), kmThisTick)
@@ -4059,7 +4064,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
       if (step.completed) {
         const vip = rental.vip;
         // The renter who never brings it back: no rent, and the car has to be hunted down
-        if (!trip.repairDue && !rental.charterBreached && Math.random() < getScamChance(spec, rental)) {
+        if (!isUnderMercyFloor(cash) && !trip.repairDue && !rental.charterBreached && Math.random() < getScamChance(spec, rental)) {
           const pawned = pawnVehicle(vehicle, spec, rental.customerName, upg);
           preNotes.push(pawned.notice);
           incidentNeedsAttention = true;

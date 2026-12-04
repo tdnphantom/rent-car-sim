@@ -671,6 +671,8 @@ export interface GameState {
   tutorialSeen: boolean;
   /** Per-tab tips the player closed */
   dismissedTips: string[];
+  /** A new company still waiting for its free starter car, handed over when the HQ is first chosen */
+  starterCarPending?: boolean;
   /** Multi City option */
   hqCityId: string | null;
   legalEntity: LegalEntityType;

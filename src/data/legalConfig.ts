@@ -370,3 +370,9 @@ export const KNOCK_WEAR_MULT = 1.4;
 /** Injector or fuel-pump fouling chance per km while knocking */
 export const FOULING_CHANCE_PER_KM = 0.00006;
 export const FOULING_COST_IDR: [number, number] = [2_500_000, 8_000_000];
+
+/** The free car every new company receives (an id in cars.json) */
+export const STARTER_VEHICLE_ID = 'sundats-go-plus-panca-t-mt';
+
+/** Below this cash balance there are no collisions, water-hammer damage or pawned cars */
+export const MERCY_CASH_FLOOR_IDR = 50_000_000;

@@ -1649,5 +1649,16 @@
   "Private seller, Bekasi": "Penjual pribadi, Bekasi",
   "Private seller, Depok": "Penjual pribadi, Depok",
   "Ex-taxi fleet auction": "Lelang armada bekas taksi",
-  "Reset failed.": "Reset gagal."
+  "Reset failed.": "Reset gagal.",
+  "This is your **cash**. You start with Rp 100.000.000 and one new car. Buying cars, fuel, repairs and loan installments take it down. Rentals bring it back up. It is a small start, so finance your next cars. Cash can go negative, but late installments then cost reputation, and below **−Rp 20.000.000** with no credit left, the game offers you a fresh start.": "Ini **kas** Anda. Anda mulai dengan Rp 100.000.000 dan satu mobil baru. Membeli mobil, BBM, perbaikan, dan cicilan mengurangi kas. Penyewaan menambahnya kembali. Modal awalnya kecil, jadi kredit saja mobil berikutnya. Kas bisa minus, tetapi cicilan yang telat akan mengurangi reputasi, dan di bawah **−Rp 20.000.000** tanpa sisa kredit, permainan menawarkan mulai dari awal.",
+  "Step 1: visit the dealership": "Langkah 1: kunjungi dealer",
+  "Your company already owns **one new car**, a free gift to get you started. More cars mean more income. Press the highlighted **Dealership** tab to see what is for sale.": "Perusahaan Anda sudah punya **satu mobil baru**, hadiah gratis untuk memulai. Makin banyak mobil, makin besar pemasukan. Tekan tab **Dealer** yang disorot untuk melihat mobil yang dijual.",
+  "Press **New Cars** to go back. When in doubt, new is the simplest choice.": "Tekan **Mobil Baru** untuk kembali. Kalau ragu, mobil baru adalah pilihan paling sederhana.",
+  "Buying your next car": "Membeli mobil berikutnya",
+  "**Buy Cash** pays the full price now. **Finance** lets you pay a part now (down payment) and the rest in monthly installments. You pick the **bank**: each lends at the **Bank Nusantara** base rate plus its own spread, and the better banks need more reputation.": "**Beli Tunai** membayar penuh sekarang. **Kredit** membuat Anda membayar sebagian dulu (uang muka) dan sisanya dicicil per bulan. Anda memilih **bank**: masing-masing meminjamkan dengan suku bunga acuan **Bank Nusantara** ditambah marginnya sendiri, dan bank yang lebih bagus butuh reputasi lebih tinggi.",
+  "No need to buy now: your first car is ready to earn. Come back when you can afford to grow.": "Tidak perlu membeli sekarang: mobil pertama Anda sudah siap menghasilkan. Kembali lagi saat Anda mampu menambah armada.",
+  "Step 2: use your car": "Langkah 2: pakai mobil Anda",
+  "Now go to the **Garage** tab, where your cars and customer bookings live.": "Sekarang buka tab **Garasi**, tempat mobil dan pesanan pelanggan Anda berada.",
+  "**Safety net:** while your cash is under **Rp 50 juta**, there are no crashes, no water-hammer and no pawned cars, so you can recover.": "**Jaring pengaman:** selama kas Anda di bawah **Rp 50 juta**, tidak ada tabrakan, water hammer, ataupun mobil digadaikan, sehingga Anda bisa bangkit lagi.",
+  "Start with Rp 100.000.000 and a free car, grow your fleet, keep customers happy and stay ahead of the loan payments.": "Mulai dengan Rp 100.000.000 dan satu mobil gratis, besarkan armada, puaskan pelanggan, dan jangan sampai telat bayar cicilan."
 }
