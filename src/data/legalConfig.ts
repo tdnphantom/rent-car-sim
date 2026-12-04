@@ -372,7 +372,7 @@ export const FOULING_CHANCE_PER_KM = 0.00006;
 export const FOULING_COST_IDR: [number, number] = [2_500_000, 8_000_000];
 
 /** The free car every new company receives (an id in cars.json) */
-export const STARTER_VEHICLE_ID = 'sundats-go-plus-panca-t-mt';
+export const STARTER_VEHICLE_ID = 'dyb-atto-3-superior';
 
 /** Below this cash balance there are no collisions, water-hammer damage or pawned cars */
 export const MERCY_CASH_FLOOR_IDR = 50_000_000;
