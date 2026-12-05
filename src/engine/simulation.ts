@@ -137,6 +137,7 @@ import type {
   VehicleCatalogItem,
   PowertrainRule,
   VehicleLoan,
+  CashflowBook,
 } from '../types/game';
 
 const catalogMap = new Map<string, VehicleCatalogItem>(
@@ -3999,6 +4000,121 @@ const advanceVip = (
 };
 
 /** Advances the entire game simulation by `deltaHours` in-game hours */
+/* ------------------------------------------------------------------ */
+/* Cashflow history                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Days of daily buckets kept behind the current day */
+export const CASHFLOW_HISTORY_DAYS = 365;
+/** The shortest length the ledger is ever trimmed to: a ledger this long may have lost older lines */
+const LEDGER_MIN_TRIM = 150;
+
+export const createCashflowBook = (): CashflowBook => ({ totalIncome: 0, totalExpense: 0, days: [], completeFromDay: 1 });
+
+/** Adds ledger lines to the all-time totals and daily buckets, and drops buckets older than the history window */
+export const recordCashflow = (book: CashflowBook | undefined, entries: LedgerEntry[], currentDay: number): CashflowBook => {
+  const base = book ?? createCashflowBook();
+  const oldest = currentDay - CASHFLOW_HISTORY_DAYS;
+  const stale = base.days.length > 0 && base.days[0].day < oldest;
+  if (entries.length === 0 && !stale) return base;
+  let { totalIncome, totalExpense } = base;
+  const byDay = new Map(base.days.map((d) => [d.day, d]));
+  for (const e of entries) {
+    if (!Number.isFinite(e.amount)) continue;
+    if (e.type === 'income') totalIncome += e.amount;
+    else totalExpense += e.amount;
+    const prev = byDay.get(e.day) ?? { day: e.day, income: {}, expense: {} };
+    byDay.set(e.day, { ...prev, [e.type]: { ...prev[e.type], [e.category]: (prev[e.type][e.category] ?? 0) + e.amount } });
+  }
+  return {
+    ...base,
+    totalIncome,
+    totalExpense,
+    days: [...byDay.values()].filter((d) => d.day >= oldest).sort((a, b) => a.day - b.day),
+  };
+};
+
+/** Builds the history of a save from before it was tracked, out of whatever its ledger still holds */
+export const createCashflowFromLedger = (ledger: LedgerEntry[], currentDay: number): CashflowBook => {
+  const trimmed = ledger.length >= LEDGER_MIN_TRIM;
+  // The oldest day still on record may have lost some of its lines
+  const completeFromDay = trimmed ? Math.min(...ledger.map((e) => e.day)) + 1 : 1;
+  return recordCashflow({ ...createCashflowBook(), completeFromDay }, ledger, currentDay);
+};
+
+export type CashflowGroup =
+  | 'rental' | 'investment' | 'vehicle_sale' | 'loan_proceeds' | 'other_income'
+  | 'fuel' | 'service' | 'payroll' | 'tax' | 'loans' | 'vehicles' | 'other_expense';
+
+const INCOME_GROUPS: Partial<Record<LedgerEntry['category'], CashflowGroup>> = {
+  rental: 'rental',
+  investment: 'investment',
+  vehicle_sale: 'vehicle_sale',
+  loan_proceeds: 'loan_proceeds',
+};
+
+const EXPENSE_GROUPS: Partial<Record<LedgerEntry['category'], CashflowGroup>> = {
+  fuel: 'fuel',
+  maintenance: 'service',
+  repaint: 'service',
+  trip_event: 'service',
+  payroll: 'payroll',
+  tax: 'tax',
+  installment: 'loans',
+  loan_settlement: 'loans',
+  insurance: 'loans',
+  purchase: 'vehicles',
+  down_payment: 'vehicles',
+};
+
+export interface PeriodSummary {
+  income: number;
+  expense: number;
+  net: number;
+  /** Net as a share of income, in percent; null without income */
+  margin: number | null;
+  /** First day of the window */
+  fromDay: number;
+  /** Days the averages are spread over: the part of the window the company has lived (and recorded) */
+  daysCounted: number;
+  /** Largest first */
+  incomeGroups: Array<{ group: CashflowGroup; amount: number }>;
+  expenseGroups: Array<{ group: CashflowGroup; amount: number }>;
+}
+
+/** Totals for the last `span` game days, today included */
+export const summarizeCashflow = (book: CashflowBook, currentDay: number, span: number): PeriodSummary => {
+  const fromDay = currentDay - span + 1;
+  const sums = { income: new Map<CashflowGroup, number>(), expense: new Map<CashflowGroup, number>() };
+  for (const d of book.days) {
+    if (d.day < fromDay || d.day > currentDay) continue;
+    for (const side of ['income', 'expense'] as const) {
+      const groups = side === 'income' ? INCOME_GROUPS : EXPENSE_GROUPS;
+      for (const [category, amount] of Object.entries(d[side]) as Array<[LedgerEntry['category'], number]>) {
+        const group = groups[category] ?? (side === 'income' ? 'other_income' : 'other_expense');
+        sums[side].set(group, (sums[side].get(group) ?? 0) + amount);
+      }
+    }
+  }
+  const sorted = (m: Map<CashflowGroup, number>) =>
+    [...m].map(([group, amount]) => ({ group, amount })).filter((g) => g.amount > 0).sort((a, b) => b.amount - a.amount);
+  const incomeGroups = sorted(sums.income);
+  const expenseGroups = sorted(sums.expense);
+  const income = incomeGroups.reduce((s, g) => s + g.amount, 0);
+  const expense = expenseGroups.reduce((s, g) => s + g.amount, 0);
+  const recordedFrom = book.completeFromDay > 1 ? book.completeFromDay - 1 : 1;
+  return {
+    income,
+    expense,
+    net: income - expense,
+    margin: income > 0 ? ((income - expense) / income) * 100 : null,
+    fromDay,
+    daysCounted: Math.max(1, currentDay - Math.max(fromDay, recordedFrom, 1) + 1),
+    incomeGroups,
+    expenseGroups,
+  };
+};
+
 export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameState => {
   const prevHours = state.totalHoursElapsed;
   const nextHours = roundToMinute(prevHours + deltaHours);
@@ -4958,13 +5074,19 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
     lastCharityEventDay,
     activityLog: [...activity, ...(state.activityLog ?? [])].slice(0, 20),
     ledger: [...newLedgerEntries, ...state.ledger].slice(0, 150),
+    // Recorded from the full list, before any of it can be trimmed off the ledger
+    cashflow: recordCashflow(state.cashflow ?? createCashflowFromLedger(state.ledger, prevDay), newLedgerEntries, currentDay),
   };
+  const bookedLedger = new Set(nextState.ledger);
 
   // 5. Ignored events time out to option `b` (always free, so it cannot fail on cash)
   for (const uid of autoResolveUids) {
     const res = resolveTripEvent(nextState, uid, 'b');
     if (res.ok) nextState = res.state;
   }
+
+  const late = nextState.ledger.filter((e) => !bookedLedger.has(e));
+  if (late.length) nextState = { ...nextState, cashflow: recordCashflow(nextState.cashflow, late, currentDay) };
 
   return nextState;
 };

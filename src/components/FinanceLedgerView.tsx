@@ -10,6 +10,7 @@ import {
   Landmark,
 } from 'lucide-react';
 import {
+  createCashflowBook,
   BANKS,
   CENTRAL_BANK,
   EARLY_PAYOFF_FEE_RATE,
@@ -46,6 +47,8 @@ import {
 import type { ReksadanaFundType } from '../types/game';
 import { useT } from '../i18n/useT';
 import { NoTranslate } from './NoTranslate';
+import { CashflowFlow } from './CashflowFlow';
+import { getTimeframeDays, type Timeframe } from './timeframes';
 import { PowertrainBadge, PowertrainPerks } from './PowertrainBadge';
 import { showToast } from '../utils/toast';
 import { formatGameDay, formatUnit } from '../utils/time';
@@ -101,13 +104,15 @@ export const FinanceLedgerView: React.FC = () => {
 
   const currentDay = getCurrentDay(totalHoursElapsed);
 
-  const totalIncome = ledger
-    .filter((e) => e.type === 'income')
-    .reduce((sum, e) => sum + e.amount, 0);
-
-  const totalExpense = ledger
-    .filter((e) => e.type === 'expense')
-    .reduce((sum, e) => sum + e.amount, 0);
+  const cashflow = useGameStore((s) => s.cashflow) ?? createCashflowBook();
+  const { totalIncome, totalExpense } = cashflow;
+  const totalNet = totalIncome - totalExpense;
+  const [timeframe, setTimeframe] = useState<Timeframe>('month');
+  const [ledgerScope, setLedgerScope] = useState<'all' | 'period'>('all');
+  const periodStart = currentDay - getTimeframeDays(timeframe) + 1;
+  const shownLedger = ledgerScope === 'period' ? ledger.filter((e) => e.day >= periodStart && e.day <= currentDay) : ledger;
+  // The ledger keeps only the latest lines, which may not reach back to the start of the period
+  const tableFallsShort = ledgerScope === 'period' && ledger.length >= 150 && ledger[ledger.length - 1].day >= periodStart;
 
   const monthlyDebtCommitment =
     loans.reduce((sum, l) => sum + l.monthlyInstallment, 0) + cashLoans.reduce((sum, l) => sum + l.monthlyInstallment, 0);
@@ -490,15 +495,26 @@ export const FinanceLedgerView: React.FC = () => {
       </section>
 
       {/* Top Financial KPI Summary */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-100">
+        <ReceiptText className="h-5 w-5 text-sky-400" />
+        {t('Income & Outcome Flow')}
+      </h2>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-          <p className="text-xs text-slate-400">{t('Cumulative Rental Revenue')}</p>
+          <p className="text-xs text-slate-400">{t('All-Time Total Income')}</p>
           <p className="mt-1 text-xl font-bold text-emerald-400"><NoTranslate>{formatIDR(totalIncome)}</NoTranslate></p>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-          <p className="text-xs text-slate-400">{t('Cumulative Outflows (CapEx + OpEx)')}</p>
+          <p className="text-xs text-slate-400">{t('All-Time Total Expenses')}</p>
           <p className="mt-1 text-xl font-bold text-rose-400"><NoTranslate>{formatIDR(totalExpense)}</NoTranslate></p>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <p className="text-xs text-slate-400">{t('All-Time Net')}</p>
+          <p className={`mt-1 text-xl font-bold ${totalNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <NoTranslate>{totalNet > 0 ? '+' : ''}{formatIDR(totalNet)}</NoTranslate>
+          </p>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
@@ -509,6 +525,8 @@ export const FinanceLedgerView: React.FC = () => {
           </p>
         </div>
       </div>
+
+      <CashflowFlow book={cashflow} currentDay={currentDay} timeframe={timeframe} onChange={setTimeframe} />
 
       {/* Bank Nusantara rate + working-capital credit lines */}
       <section data-tour="credit-lines" className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
@@ -722,12 +740,28 @@ export const FinanceLedgerView: React.FC = () => {
         <section className="space-y-3 lg:col-span-7">
           <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-100">
             <ReceiptText className="h-5 w-5 text-sky-400" />
-            {t('Cashflow Ledger (')}{ledger.length})
+            {t('Cashflow Ledger (')}{shownLedger.length})
           </h2>
+          <div role="group" aria-label={t('Ledger range')} className="inline-flex gap-1 rounded-lg bg-slate-950 p-1">
+            {(['all', 'period'] as const).map((scope) => (
+              <button
+                key={scope}
+                type="button"
+                aria-pressed={ledgerScope === scope}
+                onClick={() => setLedgerScope(scope)}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${ledgerScope === scope ? 'bg-sky-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
+              >
+                {t(scope === 'all' ? 'All History' : 'Selected Period')}
+              </button>
+            ))}
+          </div>
+          {tableFallsShort && (
+            <p className="text-[11px] text-slate-500">{t('The table keeps only the latest transactions. The period totals above include the older ones too.')}</p>
+          )}
 
-          {ledger.length === 0 ? (
+          {shownLedger.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/50 p-6 text-center text-xs text-slate-400">
-              {t('No financial transactions recorded yet.')}
+              {ledger.length === 0 ? t('No financial transactions recorded yet.') : t('No transactions in this period.')}
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/90">
@@ -742,7 +776,7 @@ export const FinanceLedgerView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/80">
-                    {ledger.map((entry) => (
+                    {shownLedger.map((entry) => (
                       <tr key={entry.id} className="hover:bg-slate-800/40">
                         <td className="whitespace-nowrap px-4 py-2.5 font-mono text-slate-400">
                           {formatGameDay(entry.day)}

@@ -56,6 +56,9 @@ import {
   planBulkInsurance,
   planBulkRespray,
   getFuelGradeTargets,
+  createCashflowBook,
+  createCashflowFromLedger,
+  recordCashflow,
   planBulkService,
   VIP_DISPATCH_OPENS_HOURS_BEFORE,
   VIP_MIN_REPUTATION,
@@ -145,6 +148,7 @@ import type {
   MarketEventKind,
   LegalEntityType,
   TripEventKind,
+  CashflowBook,
 } from '../types/game';
 
 export const INITIAL_CASH_IDR = STARTER_PRESETS[DEFAULT_STARTER].cash;
@@ -581,6 +585,20 @@ function sanitizeFinanceDaily(raw: unknown): DailyFinance[] {
   return raw.filter((r): r is DailyFinance => r && Number.isFinite(r.day) && Number.isFinite(r.revenue) && Number.isFinite(r.opex));
 }
 
+/** Older saves have no cashflow history: it starts from what their ledger still holds */
+function readCashflow(save: Partial<GameState>): CashflowBook {
+  const raw = save.cashflow;
+  if (raw && Number.isFinite(raw.totalIncome) && Number.isFinite(raw.totalExpense) && Array.isArray(raw.days)) {
+    return {
+      totalIncome: raw.totalIncome,
+      totalExpense: raw.totalExpense,
+      days: raw.days.filter((d) => d && Number.isFinite(d.day) && d.income && d.expense),
+      completeFromDay: Number.isFinite(raw.completeFromDay) ? raw.completeFromDay : 1,
+    };
+  }
+  return createCashflowFromLedger(Array.isArray(save.ledger) ? save.ledger : [], getCurrentDay(save.totalHoursElapsed ?? 0));
+}
+
 function sanitizeCashLoans(raw: unknown): CashLoan[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(
@@ -699,6 +717,7 @@ function createInitialState(): GameState {
     financialRecoveries: [],
     ptUpgradedDay: undefined,
     financeDaily: [],
+    cashflow: createCashflowBook(),
     financeCursor: undefined,
     bankruptcyPromptDismissed: false,
     tipsEnabled: true,
@@ -2722,6 +2741,7 @@ export const useGameStore = create<GameStore>()(
           reksadanaHoldings,
           ptUpgradedDay,
           financeDaily,
+          cashflow,
           financeCursor,
           bankruptcyPromptDismissed,
           starterCarPending,
@@ -2776,6 +2796,7 @@ export const useGameStore = create<GameStore>()(
             reksadanaHoldings,
             ptUpgradedDay,
             financeDaily,
+            cashflow,
             financeCursor,
             bankruptcyPromptDismissed,
             tipsEnabled,
@@ -2836,6 +2857,7 @@ export const useGameStore = create<GameStore>()(
             reksadanaHoldings: sanitizeHoldings(parsed.reksadanaHoldings),
             ptUpgradedDay: Number.isFinite(parsed.ptUpgradedDay) ? parsed.ptUpgradedDay : undefined,
             financeDaily: sanitizeFinanceDaily(parsed.financeDaily),
+            cashflow: readCashflow(parsed),
             financeCursor: typeof parsed.financeCursor === 'string' ? parsed.financeCursor : undefined,
             bankruptcyPromptDismissed: parsed.bankruptcyPromptDismissed === true,
             lastCharityEventDay: Number.isFinite(parsed.lastCharityEventDay) ? parsed.lastCharityEventDay : undefined,
@@ -2983,6 +3005,7 @@ export const useGameStore = create<GameStore>()(
           reksadanaHoldings: sanitizeHoldings(saved.reksadanaHoldings),
           ptUpgradedDay: Number.isFinite(saved.ptUpgradedDay) ? saved.ptUpgradedDay : undefined,
           financeDaily: sanitizeFinanceDaily(saved.financeDaily),
+          cashflow: persisted ? readCashflow(saved) : current.cashflow,
           financeCursor: typeof saved.financeCursor === 'string' ? saved.financeCursor : undefined,
           bankruptcyPromptDismissed: saved.bankruptcyPromptDismissed === true,
           lastCharityEventDay: Number.isFinite(saved.lastCharityEventDay) ? saved.lastCharityEventDay : undefined,
@@ -3032,6 +3055,7 @@ export const useGameStore = create<GameStore>()(
         reksadanaHoldings: state.reksadanaHoldings,
         ptUpgradedDay: state.ptUpgradedDay,
         financeDaily: state.financeDaily,
+        cashflow: state.cashflow,
         financeCursor: state.financeCursor,
         bankruptcyPromptDismissed: state.bankruptcyPromptDismissed,
         lastCharityEventDay: state.lastCharityEventDay,
@@ -3046,6 +3070,17 @@ export const useGameStore = create<GameStore>()(
     }
   )
 );
+
+/*
+ * Every ledger line written by an action is added to the cashflow history here, so no action has to.
+ * The clock tick, loading a save and a new game set the history themselves.
+ */
+useGameStore.subscribe((state, prev) => {
+  if (state.ledger === prev.ledger || state.cashflow !== prev.cashflow) return;
+  const known = new Set(prev.ledger);
+  const added = state.ledger.filter((e) => !known.has(e));
+  if (added.length) useGameStore.setState({ cashflow: recordCashflow(prev.cashflow, added, getCurrentDay(state.totalHoursElapsed)) });
+});
 
 /* Money cheats wrap every player action, so no price or cash check needs to know about them */
 const CHEAT_UNWRAPPED = /^(cheat|tick$|getSaleQuote$|exportSaveJson$|resetGame$)/;

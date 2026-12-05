@@ -482,6 +482,23 @@ export interface LedgerEntry {
   amount: number;
 }
 
+/** Money in and out on one game day, by ledger category */
+export interface DayFlow {
+  day: number;
+  income: Partial<Record<LedgerEntry['category'], number>>;
+  expense: Partial<Record<LedgerEntry['category'], number>>;
+}
+
+/** Running totals that survive the trimming of the transaction ledger */
+export interface CashflowBook {
+  totalIncome: number;
+  totalExpense: number;
+  /** One bucket per day with money moving, oldest first, covering at least the last 365 days */
+  days: DayFlow[];
+  /** 1 when nothing was ever missed; otherwise history before this day is incomplete (older saves) */
+  completeFromDay: number;
+}
+
 export type PushedEventKind = MarketEventKind | 'cash_gift' | 'reputation_bonus' | 'vip_offer' | 'relief_mission';
 
 /** An event the superuser sends to one player or everyone */
@@ -719,6 +736,7 @@ export interface GameState {
   ptUpgradedDay?: number;
   /** Rolling 360-day revenue / operating cost per day, used for the PT's PPh Badan */
   financeDaily?: DailyFinance[];
+  cashflow?: CashflowBook;
   /** Id of the newest ledger entry already counted into financeDaily */
   financeCursor?: string;
   financialManager?: HiredFinancialManager | null;
