@@ -51,6 +51,11 @@ import {
   settleVehicleTax,
   SAMSAT_HOLD_HOURS,
   planBulkRefuel,
+  planBulkCare,
+  planBulkOverhaul,
+  planBulkInsurance,
+  planBulkRespray,
+  getFuelGradeTargets,
   planBulkService,
   VIP_DISPATCH_OPENS_HOURS_BEFORE,
   VIP_MIN_REPUTATION,
@@ -343,6 +348,12 @@ interface GameActions {
   cheatResetCharityCooldown: () => void;
   /** Applies a superuser event once. 'later' = the company is not set up yet, so try again on the next check. */
   applyServerEvent: (event: PushedEvent) => 'applied' | 'skipped' | 'duplicate' | 'later';
+  /** Whole-fleet actions: each stops at the first car the cash cannot cover */
+  bulkServiceAndRefuel: () => BulkResult;
+  bulkOverhaul: (tier: OverhaulTier) => BulkResult;
+  bulkSetInsurance: (target: 'all_risk' | 'tlo') => BulkResult;
+  bulkResprayOffColor: () => BulkResult;
+  bulkSetFuelGrade: (grade: FuelGradePolicy) => BulkResult;
   exportSaveJson: () => string;
   importSaveJson: (rawJson: string) => ActionResult;
   resetGame: () => void;
@@ -382,6 +393,23 @@ interface GameActions {
 }
 
 export type GameStore = GameState & GameActions;
+
+export interface BulkResult {
+  count: number;
+  totalCost: number;
+}
+
+/** One ledger line for a whole-fleet action */
+const bulkEntry = (day: number, category: LedgerEntry['category'], description: string, amount: number): LedgerEntry => ({
+  id: `led-bulk-${day}-${Math.random().toString(36).slice(2, 8)}`,
+  day,
+  type: 'expense',
+  category,
+  description,
+  amount,
+});
+
+const carsText = (n: number): string => `${n} car${n === 1 ? '' : 's'}`;
 
 function findListing(
   listings: UsedCarListing[] | undefined,
@@ -1998,6 +2026,100 @@ export const useGameStore = create<GameStore>()(
           ].slice(0, 200),
         });
         return { ok: true, count: plan.items.length, total: plan.total, skipped: plan.skipped };
+      },
+
+      bulkServiceAndRefuel: () => {
+        const state = get();
+        const plan = planBulkCare(state.fleet, getFuelPrices(state.marketEvents), state.upgrades, getServiceCostMultiplier(state.hqCityId, state.legalEntity), state.cash);
+        if (plan.items.length === 0) return { count: 0, totalCost: 0 };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const byUid = new Map(plan.items.map((i) => [i.vehicle.uid, i]));
+        const fuelled = plan.items.filter((i) => i.refuel);
+        const serviced = plan.items.filter((i) => i.service);
+        const fuelCost = fuelled.reduce((sum, i) => sum + (i.refuel?.cost ?? 0), 0);
+        const serviceCost = plan.total - fuelCost;
+        const inHouse = serviced.filter((i) => i.service?.inHouse).length;
+        set({
+          cash: state.cash - plan.total,
+          fleet: state.fleet.map((v) => {
+            const item = byUid.get(v.uid);
+            if (!item) return v;
+            let next = v;
+            if (item.refuel) next = { ...next, fuelLevel: 100, subsidizedShare: blendSubsidizedShare(v, false), fuelGrade: keepFuelPolicy(v.fuelGrade) };
+            if (item.service) next = { ...next, status: 'maintenance', maintenanceRemainingHours: item.service.hours, maintenanceInHouse: item.service.inHouse || undefined };
+            return next;
+          }),
+          ledger: [
+            ...(fuelled.length ? [bulkEntry(day, 'fuel', `Bulk refuel and charge: ${carsText(fuelled.length)}`, fuelCost)] : []),
+            ...(serviced.length ? [bulkEntry(day, 'maintenance', `Bulk service: ${carsText(serviced.length)} (${inHouse} in-house, ${serviced.length - inHouse} workshop)`, serviceCost)] : []),
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { count: plan.items.length, totalCost: plan.total };
+      },
+
+      bulkOverhaul: (tier) => {
+        const state = get();
+        const plan = planBulkOverhaul(state.fleet, tier, state.upgrades.inHouseMechanicLevel ?? 0, getServiceCostMultiplier(state.hqCityId, state.legalEntity), state.cash);
+        if (plan.items.length === 0) return { count: 0, totalCost: 0 };
+        const byUid = new Map(plan.items.map((i) => [i.vehicle.uid, i]));
+        set({
+          cash: state.cash - plan.total,
+          fleet: state.fleet.map((v) => {
+            const item = byUid.get(v.uid);
+            return item ? { ...v, status: 'maintenance', maintenanceRemainingHours: item.hours, maintenanceInHouse: undefined, overhaulPending: tier } : v;
+          }),
+          ledger: [bulkEntry(getCurrentDay(state.totalHoursElapsed), 'maintenance', `Bulk ${tier} overhaul: ${carsText(plan.items.length)}`, plan.total), ...state.ledger].slice(0, 200),
+        });
+        return { count: plan.items.length, totalCost: plan.total };
+      },
+
+      bulkSetInsurance: (target) => {
+        const state = get();
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const plan = planBulkInsurance(state.fleet, target, day, state.cash);
+        if (plan.items.length === 0) return { count: 0, totalCost: 0 };
+        const byUid = new Map(plan.items.map((i) => [i.vehicle.uid, i.cost]));
+        const premiums = plan.items.filter((i) => i.cost > 0).length;
+        set({
+          cash: state.cash - plan.total,
+          fleet: state.fleet.map((v) => {
+            const cost = byUid.get(v.uid);
+            if (cost === undefined) return v;
+            return { ...v, insuranceType: target, ...(cost > 0 ? { insurancePaidUntilDay: day + DAYS_PER_YEAR } : {}) };
+          }),
+          ledger: premiums
+            ? [bulkEntry(day, 'insurance', `Bulk All Risk annual premiums: ${carsText(premiums)}`, plan.total), ...state.ledger].slice(0, 200)
+            : state.ledger,
+        });
+        return { count: plan.items.length, totalCost: plan.total };
+      },
+
+      bulkResprayOffColor: () => {
+        const state = get();
+        const plan = planBulkRespray(state.fleet, state.companyColor, state.cash);
+        if (plan.items.length === 0) return { count: 0, totalCost: 0 };
+        const chosen = new Set(plan.items.map((i) => i.vehicle.uid));
+        set({
+          cash: state.cash - plan.total,
+          fleet: state.fleet.map((v) =>
+            chosen.has(v.uid)
+              ? { ...v, paintColor: state.companyColor, status: 'maintenance', maintenanceRemainingHours: RESPRAY_HOURS, maintenanceInHouse: undefined, resprayHold: true }
+              : v
+          ),
+          ledger: [bulkEntry(getCurrentDay(state.totalHoursElapsed), 'repaint', `Bulk respray: ${carsText(plan.items.length)}`, plan.total), ...state.ledger].slice(0, 200),
+        });
+        return { count: plan.items.length, totalCost: plan.total };
+      },
+
+      bulkSetFuelGrade: (grade) => {
+        const state = get();
+        const chosen = new Set(getFuelGradeTargets(state.fleet, grade).map((v) => v.uid));
+        if (chosen.size) {
+          // As with one car, the tank keeps whatever is in it
+          set({ fleet: state.fleet.map((v) => (chosen.has(v.uid) ? { ...v, subsidizedShare: getSubsidizedShare(v), fuelGrade: grade } : v)) });
+        }
+        return { count: chosen.size, totalCost: 0 };
       },
 
       payVehicleTax: (vehicleUid) => {

@@ -231,6 +231,7 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
           <p><Rich>{t('A car takes only **2 full overhauls**, and the second costs **35%** more. After each one it spends **1.000 km** in **Inreyen** (break-in): **20% slower**, but with **no mechanical breakdowns**.')}</Rich></p>
           <p><Rich>{t('**Mileage matters.** Above **50.000 km** a car wears **10%** faster and costs **5%** more to service; above **100.000 km** it is **25%** and **15%**; above **150.000 km** **45%** and **30%**; above **200.000 km** **70%** and **50%**. A **High Mileage** badge (amber, then red) says when to think about reselling. On used cars, age and mileage wear together stop at **double**.')}</Rich></p>
           <p><Rich>{t('A **bank icon** with numbers such as **(3/36)** beside a car means it is still on **leasing**: installments paid out of the total. It disappears once the loan is paid off.')}</Rich></p>
+          <p><Rich>{t('The **Bulk Actions** bar above your cars handles the whole garage; press **Expand** to open it. It can refuel and service every **Ready** car below **90%**, overhaul all that qualify, switch insurance, respray off-colour cars and set the petrol grade. It shows the count and price first, asks you to confirm from **Rp 25 juta**, and stops when your cash runs out.')}</Rich></p>
           <p className="text-xs text-slate-400"><Rich>{t('With 4 or more cars, filters and a compact list appear above the cars to keep a big fleet manageable.')}</Rich></p>
         </>
       ),

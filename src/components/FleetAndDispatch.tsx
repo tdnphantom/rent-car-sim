@@ -85,7 +85,7 @@ import { ColorSwatch } from './ColorSwatch';
 import type { OverhaulTier, OwnedVehicle, RentalRequest } from '../types/game';
 import { ConfirmModal } from './ConfirmModal';
 import { VipPanel } from './VipPanel';
-import { BulkActions } from './BulkActions';
+import { BulkFleetActions } from './BulkFleetActions';
 import { showToast } from '../utils/toast';
 import { CompactVehicleRow } from './CompactVehicleRow';
 import { LeaseBadge } from './LeaseBadge';
@@ -383,7 +383,7 @@ export const FleetAndDispatch: React.FC = () => {
               {toolbarVisible && (
                 <GarageToolbar fleet={fleet} prefs={prefs} onChange={setPrefs} view={view} shown={visibleFleet.length} />
               )}
-              {toolbarVisible && <BulkActions onResult={notify} />}
+              <BulkFleetActions onResult={notify} />
               {visibleFleet.length === 0 && (
                 <div className="rounded-xl border border-dashed border-slate-700 bg-slate-900/50 p-6 text-center text-sm text-slate-400">
                   {t('No car matches these filters.')}{' '}

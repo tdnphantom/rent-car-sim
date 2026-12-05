@@ -67,9 +67,9 @@ export const BulkActions: React.FC<BulkActionsProps> = ({ onResult }) => {
   const noMechanic = (upgrades.inHouseMechanicLevel ?? 0) === 0;
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+    <div className="border-t border-slate-800 pt-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t('Bulk actions')}</span>
+        <span className="w-full text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t('Refuel or service your own way')}</span>
         <button
           onClick={() => setPending(pending === 'refuel' ? null : 'refuel')}
           disabled={fuelPlan.items.length === 0}

@@ -1412,6 +1412,124 @@ export const planBulkService = (
   return plan;
 };
 
+/* Whole-fleet actions. Each plan says what is eligible and what the cash covers, in the order it is done. */
+
+/** "Service & Refuel All" picks up idle cars below this fuel level or condition */
+export const BULK_CARE_BELOW = 90;
+
+export interface BulkPlan<T> {
+  /** Every car the action applies to */
+  eligible: number;
+  /** Price of doing all of them */
+  fullCost: number;
+  /** The ones the cash covers, in order */
+  items: T[];
+  total: number;
+}
+
+/** Takes cars in order and stops at the first one the remaining cash cannot pay for */
+const withinBudget = <T extends { cost: number }>(all: T[], cash: number): BulkPlan<T> => {
+  const plan: BulkPlan<T> = { eligible: all.length, fullCost: all.reduce((sum, i) => sum + i.cost, 0), items: [], total: 0 };
+  for (const item of all) {
+    if (item.cost > 0 && plan.total + item.cost > cash) break;
+    plan.items.push(item);
+    plan.total += item.cost;
+  }
+  return plan;
+};
+
+export interface BulkCareItem {
+  vehicle: OwnedVehicle;
+  refuel?: RefuelQuote;
+  service?: ServiceQuote;
+  cost: number;
+}
+
+const needsRefuel = (v: OwnedVehicle) => v.status === 'idle' && v.fuelLevel < BULK_CARE_BELOW;
+const needsService = (v: OwnedVehicle) => v.status === 'idle' && v.condition < BULK_CARE_BELOW;
+export const needsBulkCare = (v: OwnedVehicle): boolean => needsRefuel(v) || needsService(v);
+
+/** Refuel (normal fuel) and service every idle car that needs it, worst condition first */
+export const planBulkCare = (
+  fleet: OwnedVehicle[],
+  prices: Record<FuelType, number>,
+  upgrades: Pick<UpgradesState, 'inHouseMechanicLevel'> | undefined,
+  costMult: number,
+  cash: number
+): BulkPlan<BulkCareItem> => {
+  let working = fleet;
+  const all: BulkCareItem[] = [];
+  for (const vehicle of fleet.filter(needsBulkCare).sort((a, b) => a.condition - b.condition || a.fuelLevel - b.fuelLevel)) {
+    const spec = getCatalogItem(vehicle.catalogId);
+    if (!spec) continue;
+    const refuel = needsRefuel(vehicle) ? (calculateRefuelQuote(vehicle, spec, prices, false) ?? undefined) : undefined;
+    const service = needsService(vehicle) ? getServiceQuote(vehicle, spec, upgrades, working, costMult) : undefined;
+    all.push({ vehicle, refuel, service, cost: (refuel?.cost ?? 0) + (service?.cost ?? 0) });
+    // A car sent to a bay changes the next car's quote
+    if (service) working = working.map((v) => (v.uid === vehicle.uid ? { ...v, status: 'maintenance' as const, maintenanceInHouse: service.inHouse || undefined } : v));
+  }
+  return withinBudget(all, cash);
+};
+
+/** Overhaul every idle car that qualifies, most worn first */
+export const planBulkOverhaul = (
+  fleet: OwnedVehicle[],
+  tier: OverhaulTier,
+  mechanicLevel: number,
+  costMult: number,
+  cash: number
+): BulkPlan<{ vehicle: OwnedVehicle; hours: number; cost: number }> => {
+  const all = fleet
+    .filter((v) => canOverhaul(v) && (tier === 'half' || canFullOverhaul(v)))
+    .sort((a, b) => getWearKm(b) - getWearKm(a))
+    .flatMap((vehicle) => {
+      const spec = getCatalogItem(vehicle.catalogId);
+      return spec ? [{ vehicle, ...getOverhaulQuote(vehicle, spec, tier, mechanicLevel, costMult) }] : [];
+    });
+  return withinBudget(all, cash);
+};
+
+/**
+ * Move every car to the chosen cover. For All Risk, cars with a year already paid go first (free),
+ * then the most expensive ones. A pawned car cannot be insured while it is missing.
+ */
+export const planBulkInsurance = (
+  fleet: OwnedVehicle[],
+  target: 'all_risk' | 'tlo',
+  day: number,
+  cash: number
+): BulkPlan<{ vehicle: OwnedVehicle; cost: number }> => {
+  const all = fleet
+    .filter((v) => getInsurance(v) !== target && !(target === 'all_risk' && v.repoHold))
+    .flatMap((vehicle) => {
+      const spec = getCatalogItem(vehicle.catalogId);
+      if (!spec) return [];
+      const paid = (vehicle.insurancePaidUntilDay ?? 0) > day;
+      return [{ vehicle, price: spec.buyPrice, cost: target === 'tlo' || paid ? 0 : getAllRiskPremium(spec) }];
+    })
+    .sort((a, b) => Number(a.cost > 0) - Number(b.cost > 0) || b.price - a.price);
+  return withinBudget(all, cash);
+};
+
+/** Respray every idle car that is not in company colour, cheapest first so the cash covers the most cars */
+export const planBulkRespray = (fleet: OwnedVehicle[], companyColor: string, cash: number): BulkPlan<{ vehicle: OwnedVehicle; cost: number }> => {
+  const all = fleet
+    .filter((v) => v.status === 'idle' && isOffColor(v, companyColor))
+    .flatMap((vehicle) => {
+      const spec = getCatalogItem(vehicle.catalogId);
+      return spec ? [{ vehicle, cost: calculateRepaintCost(spec) }] : [];
+    })
+    .sort((a, b) => a.cost - b.cost);
+  return withinBudget(all, cash);
+};
+
+/** Cars with an octane choice (petrol, including hybrids) that are not on this grade yet */
+export const getFuelGradeTargets = (fleet: OwnedVehicle[], grade: FuelGradePolicy): OwnedVehicle[] =>
+  fleet.filter((v) => {
+    const spec = getCatalogItem(v.catalogId);
+    return hasFuelPolicy(spec) && getFuelPolicy(v, spec) !== grade;
+  });
+
 /** The model's routine service base cost, with the hybrid or EV surcharge */
 export const getRoutineServiceBase = (spec: VehicleCatalogItem): number =>
   Math.round(spec.maintenanceBaseCost * POWERTRAIN_SERVICE_MULT[getPowertrainType(spec)]);
