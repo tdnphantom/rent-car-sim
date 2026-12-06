@@ -63,6 +63,13 @@ import {
   FM_THEFT_SHARE,
   PT_MANUAL_BOOKKEEPING_MULT,
   HALF_OVERHAUL_KM,
+  AUTO_HALF_OVERHAUL_RANGE,
+  TOW_FEE_CITY_IDR,
+  TOW_FEE_INTERCITY_IDR,
+  INTERCITY_ROUTE_KM,
+  TOW_DELAY_HOURS,
+  CRASH_RECOVERY_SHARE_PER_LEVEL,
+  CRASH_RECOVERY_DAYS,
   INREYEN_KM,
   INREYEN_SPEED_MULT,
   MAX_FULL_OVERHAULS,
@@ -138,6 +145,7 @@ import type {
   PowertrainRule,
   VehicleLoan,
   CashflowBook,
+  CrashRecovery,
 } from '../types/game';
 
 const catalogMap = new Map<string, VehicleCatalogItem>(
@@ -1206,6 +1214,19 @@ export const applyCollision = (vehicle: OwnedVehicle, spec: VehicleCatalogItem, 
   };
 };
 
+/** Crashes end the trip for ordinary bookings; VIP jobs and relief missions have their own rules */
+export const canEndTripOnCrash = (rental: ActiveRental): boolean => !rental.vip && !rental.isCharityMission && !rental.charterBreached;
+
+/** Third-party tow fee for a crash, by the length of the trip */
+export const getTowFee = (rental: Pick<ActiveRental, 'routeKm' | 'totalDistanceKm'>): number =>
+  (rental.routeKm ?? rental.totalDistanceKm) >= INTERCITY_ROUTE_KM ? TOW_FEE_INTERCITY_IDR : TOW_FEE_CITY_IDR;
+
+/** What the lawyer wins back from the renter: a share of the crash bill, rising with the retainer level */
+export const getCrashRecoveryShare = (lawyerLevel: number): number =>
+  Math.min(LAWYER_RETAINER_MAX_LEVEL, Math.max(0, Math.round(lawyerLevel))) * CRASH_RECOVERY_SHARE_PER_LEVEL;
+export const getCrashRecovery = (outOfPocket: number, lawyerLevel: number): number =>
+  Math.round((outOfPocket * getCrashRecoveryShare(lawyerLevel)) / 1000) * 1000;
+
 /** Flood water in the engine */
 export const applyWaterHammer = (vehicle: OwnedVehicle, spec: VehicleCatalogItem, rental: ActiveRental): IncidentHit => {
   const cost = getFloodRepairShare(rollIdr(WATER_HAMMER_COST_IDR), vehicle);
@@ -1262,6 +1283,18 @@ export const getMechanicThreshold = (u: Pick<UpgradesState, 'inHouseMechanicLeve
   u.inHouseMechanicLevel >= 2
     ? Math.min(MECHANIC_THRESHOLD_RANGE.max, Math.max(MECHANIC_THRESHOLD_RANGE.min, u.mechanicThreshold ?? MECHANIC_AUTO_SERVICE_BELOW))
     : MECHANIC_AUTO_SERVICE_BELOW;
+
+/** Extra wear from mileage, in percent: the +10/25/45/70% a car carries on top of normal wear (age wear is not counted, a half overhaul cannot remove it) */
+export const getExtraWearPct = (vehicle: Pick<OwnedVehicle, 'odometerKm' | 'lastOverhaulKm'>): number =>
+  Math.round((getMileageWearMultiplier(getWearKm(vehicle)) - 1) * 100);
+
+/** The extra wear at which a mechanic sends an idle car for a half overhaul, or null when there is none to do it */
+export const getAutoHalfOverhaulThreshold = (u: Pick<UpgradesState, 'inHouseMechanicLevel' | 'autoHalfOverhaulEnabled' | 'autoHalfOverhaulThresholdPct'>): number | null => {
+  if (u.inHouseMechanicLevel < 2 || u.autoHalfOverhaulEnabled === false) return null;
+  if (u.inHouseMechanicLevel < MECHANIC_MAX_LEVEL) return AUTO_HALF_OVERHAUL_RANGE.fixed;
+  const pct = Number.isFinite(u.autoHalfOverhaulThresholdPct) ? (u.autoHalfOverhaulThresholdPct as number) : AUTO_HALF_OVERHAUL_RANGE.fixed;
+  return Math.min(AUTO_HALF_OVERHAUL_RANGE.max, Math.max(AUTO_HALF_OVERHAUL_RANGE.min, pct));
+};
 
 /** How long an outside workshop takes: 1 hour per 15 points of wear, at least 3 hours */
 export const externalRepairHours = (condition: number): number => Math.max(3, Math.ceil((100 - condition) / 15));
@@ -3342,6 +3375,8 @@ export const DEFAULT_UPGRADES: UpgradesState = {
   autoRefuelOnlyAtNormalPrice: false,
   autoRepairEnabled: true,
   mechanicThreshold: 50,
+  autoHalfOverhaulEnabled: true,
+  autoHalfOverhaulThresholdPct: 25,
 };
 
 /** The auto-dispatch level that is actually running (0 = off) */
@@ -4126,6 +4161,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
   let viralBoostUntilDay = state.viralBoostUntilDay;
   let hasCsrTaxCredit = state.hasCsrTaxCredit === true;
   const newLedgerEntries: LedgerEntry[] = [];
+  const newRecoveries: CrashRecovery[] = [];
   let newEventSpawned = false;
   const spawnedEventUids: string[] = [];
   const preNotes: string[] = [];
@@ -4237,6 +4273,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
 
       // Accidents, flood water and bad fuel strike while the car is moving
       let trip = step.rental;
+      let crashHit: { hit: IncidentHit; claim: number } | null = null;
       if (kmThisTick > 0) {
         const car = `${spec.brand} ${spec.model} (${vehicle.plateNumber})`;
         const bill = (idPart: string, category: LedgerEntry['category'], description: string, amount: number) => {
@@ -4271,7 +4308,16 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
           nextCondition = hit.condition;
           bill('crash', 'maintenance', hit.ledger, hit.cost);
           trip = hit.rental;
-          report(hit.notice);
+          // A retained lawyer files a claim against the renter for part of what the crash cost
+          const claim = getCrashRecovery(hit.cost, upg.lawyerLevel ?? 0);
+          if (claim > 0) {
+            newRecoveries.push({ id: `rec-${Date.now()}-${vehicle.uid}`, dueDay: currentDay + CRASH_RECOVERY_DAYS, amount: claim, description: `Legal damage recovery from ${rental.customerName}: ${car}` });
+          }
+          if (canEndTripOnCrash(rental)) {
+            crashHit = { hit, claim };
+          } else {
+            report(hit.notice);
+          }
         }
 
         if (isKnocking(vehicle, spec) && Math.random() < 1 - Math.pow(1 - FOULING_CHANCE_PER_KM, kmThisTick)) {
@@ -4294,6 +4340,46 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
       }
       const nextFuelLevel = Math.max(0, Number(fuelAfter.toFixed(2)));
       const nextOdometer = Math.round((vehicle.odometerKm + kmThisTick) * 10) / 10;
+
+      // A customer crash ends the trip here: the renter's fault, so the full payout stays, and the car is towed home
+      if (crashHit) {
+        const { hit, claim } = crashHit;
+        const roadside = (upg.roadsideAssistanceLevel ?? 0) > 0;
+        const towFee = roadside ? 0 : getTowFee(rental);
+        const car = `${spec.brand} ${spec.model} (${vehicle.plateNumber})`;
+        cash += rental.payout;
+        newLedgerEntries.push({
+          id: `led-crashpay-${Date.now()}-${vehicle.uid}`,
+          day: currentDay,
+          type: 'income',
+          category: 'rental',
+          description: `Rental payout (trip ended by a crash): ${car}`,
+          amount: rental.payout,
+        });
+        if (towFee > 0) {
+          cash -= towFee;
+          newLedgerEntries.push({ id: `led-tow-${Date.now()}-${vehicle.uid}`, day: currentDay, type: 'expense', category: 'maintenance', description: `Third-party tow: ${car}`, amount: towFee });
+        }
+        preNotes.push(
+          `${vehicle.plateNumber}: the renter crashed ${spec.brand} ${spec.model}. The trip ended on the spot and the full payout of Rp ${rental.payout.toLocaleString('id-ID')} stays yours. Body repair cost Rp ${hit.cost.toLocaleString('id-ID')}; ${
+            roadside ? 'your roadside team towed it home for free' : `a third-party tow cost Rp ${towFee.toLocaleString('id-ID')} and adds ${TOW_DELAY_HOURS}h in the workshop`
+          }.${claim > 0 ? ` Your lawyer filed a claim for Rp ${claim.toLocaleString('id-ID')}, due in ${CRASH_RECOVERY_DAYS} days.` : ''}`
+        );
+        incidentNeedsAttention = true;
+        return {
+          ...vehicle,
+          status: 'maintenance' as const,
+          maintenanceRemainingHours: (hit.rental.repairDue?.bodyHours ?? 0) + (roadside ? 0 : TOW_DELAY_HOURS),
+          maintenanceInHouse: undefined,
+          repairHold: 'body' as const,
+          repairRestore: hit.rental.repairDue?.restore,
+          odometerKm: nextOdometer,
+          inreyenRemainingKm: wearInreyen(vehicle, kmThisTick),
+          condition: nextCondition,
+          fuelLevel: nextFuelLevel,
+          activeRental: undefined,
+        };
+      }
 
       // Customer arrived back at the pickup hub: contract complete
       if (step.completed) {
@@ -4659,6 +4745,33 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
       });
     }
 
+    // A half overhaul by itself for worn cars (never a full one: that stays the player's call)
+    const overhaulAt = getAutoHalfOverhaulThreshold(upg);
+    if (overhaulAt !== null) {
+      const wornOut = updatedFleet
+        .filter((v) => v.status === 'idle' && getExtraWearPct(v) >= overhaulAt)
+        .sort((a, b) => getWearKm(b) - getWearKm(a));
+      for (const v of wornOut) {
+        const spec = getCatalogItem(v.catalogId);
+        if (!spec) continue;
+        const quote = getOverhaulQuote(v, spec, 'half', upg.inHouseMechanicLevel, serviceCostMult);
+        if (cash < quote.cost) continue;
+        cash -= quote.cost;
+        updatedFleet = updatedFleet.map((x) =>
+          x.uid === v.uid ? { ...x, status: 'maintenance' as const, maintenanceRemainingHours: quote.hours, maintenanceInHouse: undefined, overhaulPending: 'half' as const } : x
+        );
+        newLedgerEntries.push({
+          id: `led-autoovh-${Date.now()}-${v.uid}`,
+          day: currentDay,
+          type: 'expense',
+          category: 'maintenance',
+          description: `Half overhaul: ${spec.brand} ${spec.model} (${v.plateNumber})`,
+          amount: quote.cost,
+        });
+        note(`In-house mechanic started a half overhaul on ${spec.brand} ${spec.model} (${v.plateNumber}) at ${getExtraWearPct(v)}% extra wear (${quote.hours}h).`);
+      }
+    }
+
     if (upg.autoRepairEnabled) {
       // Worst cars first, only into free in-house bays. Cars on the road wait until they are back.
       const worn = updatedFleet
@@ -4784,6 +4897,19 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
       });
     }
   }
+
+  // 1g. Damage claims against crashed renters settle after a few days
+  let crashRecoveries = state.crashRecoveries ?? [];
+  const settled = crashRecoveries.filter((r) => currentDay >= r.dueDay);
+  if (settled.length > 0) {
+    crashRecoveries = crashRecoveries.filter((r) => currentDay < r.dueDay);
+    for (const r of settled) {
+      cash += r.amount;
+      newLedgerEntries.push({ id: `led-${r.id}`, day: currentDay, type: 'income', category: 'legal', description: r.description, amount: r.amount });
+      note(`Your lawyer settled a damage claim: +Rp ${r.amount.toLocaleString('id-ID')}.`);
+    }
+  }
+  crashRecoveries = [...crashRecoveries, ...newRecoveries];
 
   // 2. Process Monthly Loan Installments when crossing a new in-game day
   let updatedLoans: VehicleLoan[] = carriedLoans;
@@ -5064,6 +5190,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
     reksadanaHoldings,
     financialManager,
     financialRecoveries,
+    crashRecoveries,
     financialManagerCandidates,
     financialManagerRefreshDay,
     financeDaily,

@@ -12,6 +12,8 @@ import {
   BRIBE_FINE,
   BRIBE_REPUTATION_SWING,
   getBribeCaughtChance,
+  getCrashRecoveryShare,
+  getAutoHalfOverhaulThreshold,
   getCurrentDay,
   isScandalActive,
   LAWYER_RETAINER_MAX_LEVEL,
@@ -33,7 +35,7 @@ import { GpsTrackerPanel } from './GpsTrackerPanel';
 import { FinancialManagerPanel } from './FinancialManagerPanel';
 import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
-import { MASTER_WORKSHOP_OVERHAUL_MULT, MECHANIC_MAX_LEVEL, LEGAL_ENTITIES, FM_RECOVERY_DAYS, FM_RECOVERY_SHARE_PER_LEVEL, getFmRecoveryShare } from '../data/legalConfig';
+import { AUTO_HALF_OVERHAUL_RANGE, CRASH_RECOVERY_DAYS, CRASH_RECOVERY_SHARE_PER_LEVEL, TOW_DELAY_HOURS, TOW_FEE_CITY_IDR, TOW_FEE_INTERCITY_IDR, MASTER_WORKSHOP_OVERHAUL_MULT, MECHANIC_MAX_LEVEL, LEGAL_ENTITIES, FM_RECOVERY_DAYS, FM_RECOVERY_SHARE_PER_LEVEL, getFmRecoveryShare } from '../data/legalConfig';
 import { useT } from '../i18n/useT';
 import { CityEffects } from './HqSetupModal';
 import { HqRelocationPanel } from './HqRelocationPanel';
@@ -150,6 +152,8 @@ export const UpgradesView: React.FC = () => {
   const setAutoRepair = useGameStore((s) => s.setAutoRepairEnabled);
   const setRateRatio = useGameStore((s) => s.setClassUpgradeMinRateRatio);
   const setMechanicThreshold = useGameStore((s) => s.setMechanicThreshold);
+  const setAutoHalfOverhaul = useGameStore((s) => s.setAutoHalfOverhaulEnabled);
+  const setAutoHalfOverhaulThreshold = useGameStore((s) => s.setAutoHalfOverhaulThreshold);
 
 
   const owned = upgrades.autoDispatchLevel;
@@ -161,6 +165,7 @@ export const UpgradesView: React.FC = () => {
   const queued = requests.filter((r) => r.autoDispatch);
 
   const roadLevel = (upgrades.roadsideAssistanceLevel ?? 0) as 0 | 1 | 2 | 3;
+  const autoHalfPct = getAutoHalfOverhaulThreshold({ ...upgrades, autoHalfOverhaulEnabled: true }) ?? AUTO_HALF_OVERHAUL_RANGE.fixed;
   const roadTier = roadLevel > 0 ? ROADSIDE_TIERS[roadLevel as 1 | 2 | 3] : null;
   const roadNext = roadLevel < 3 ? ROADSIDE_TIERS[(roadLevel + 1) as 1 | 2 | 3] : null;
   const busyUnits = (upgrades.activeUtilityDispatches ?? []).length;
@@ -455,6 +460,9 @@ export const UpgradesView: React.FC = () => {
               <p className="text-xs text-slate-400">
                 {t('Your own utility vehicles at HQ fix flat tires, overheating and battery trouble on the spot, for a flat')}{' '}
                 <NoTranslate>{formatIDR(HQ_ROADSIDE_FEE)}</NoTranslate>{' '}{t('and no stop of the clock.')}
+                {' '}{t('If a renter crashes, the trip ends on the spot, you keep the full payout, and your own team tows the car home free and without delay. Without this upgrade a third-party tow costs')}{' '}
+                <NoTranslate>{formatIDR(TOW_FEE_CITY_IDR)}</NoTranslate> {t('in town or')} <NoTranslate>{formatIDR(TOW_FEE_INTERCITY_IDR)}</NoTranslate> {t('between towns, and adds')}{' '}
+                <NoTranslate>{TOW_DELAY_HOURS}</NoTranslate>{t('h in the body shop.')}
                 <InfoTip text={t('A free unit leaves HQ automatically when a breakdown happens. It is busy until it is back, so a call while every unit is out stays as a normal decision for you. Out-of-fuel, traffic and extension events are not breakdowns.')} />
               </p>
             </div>
@@ -745,6 +753,47 @@ export const UpgradesView: React.FC = () => {
           </div>
         )}
 
+        {mechLevel >= 2 && (
+          <div className="mt-3 space-y-2 rounded-lg bg-slate-950/60 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-100">{t('Auto Half-Overhaul')}</p>
+                <p className="text-[11px] text-slate-400">
+                  {t('Sends an idle car for a Half Overhaul by itself once its extra wear reaches the threshold, if the cash is there. The usual overhaul price applies, with the master workshop discount at Level 3.')}
+                </p>
+              </div>
+              <Switch checked={upgrades.autoHalfOverhaulEnabled !== false} onChange={setAutoHalfOverhaul} label={t('Auto Half-Overhaul')} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="auto-half-overhaul" className="text-sm font-semibold text-slate-100">
+                {t('Extra wear threshold')}
+              </label>
+              <NoTranslate className="text-sm font-bold text-emerald-400">{autoHalfPct}%</NoTranslate>
+            </div>
+            {mechLevel >= MECHANIC_MAX_LEVEL ? (
+              <input
+                id="auto-half-overhaul"
+                type="range"
+                min={AUTO_HALF_OVERHAUL_RANGE.min}
+                max={AUTO_HALF_OVERHAUL_RANGE.max}
+                step={AUTO_HALF_OVERHAUL_RANGE.step}
+                value={autoHalfPct}
+                disabled={upgrades.autoHalfOverhaulEnabled === false}
+                onChange={(e) => setAutoHalfOverhaulThreshold(Number(e.target.value))}
+                className="w-full accent-emerald-500 disabled:opacity-40"
+              />
+            ) : (
+              <p className="text-[11px] text-slate-400">
+                {t('Locked at')} <NoTranslate>{AUTO_HALF_OVERHAUL_RANGE.fixed}%</NoTranslate> {t('for the master mechanic. The master workshop lets you set it from')}{' '}
+                <NoTranslate>{AUTO_HALF_OVERHAUL_RANGE.min}%</NoTranslate> {t('to')} <NoTranslate>{AUTO_HALF_OVERHAUL_RANGE.max}%</NoTranslate>.
+              </p>
+            )}
+            <p className="text-[11px] text-slate-500">
+              {t('Extra wear is the mileage penalty a car carries: 10% above 50.000 km of wear, 25% above 100.000 km, 45% above 150.000 km and 70% above 200.000 km. A Full Overhaul is never automatic: you start it yourself.')}
+            </p>
+          </div>
+        )}
+
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[30rem] text-left text-xs">
             <thead className="text-slate-500">
@@ -902,6 +951,11 @@ export const UpgradesView: React.FC = () => {
             <p className="mt-1 text-xs text-amber-200">
               {t('If a Financial Manager runs away with your money, each level wins back')}{' '}<NoTranslate>{Math.round(FM_RECOVERY_SHARE_PER_LEVEL * 100)}%</NoTranslate>{' '}{t('of it after')}{' '}<NoTranslate>{FM_RECOVERY_DAYS}</NoTranslate>{' '}{t('days. Your level recovers:')}{' '}
               <NoTranslate className="font-bold">{Math.round(getFmRecoveryShare(lawyerRetainer) * 100)}%</NoTranslate>
+            </p>
+            <p className="mt-1 text-xs text-amber-200">
+              {t('When a renter crashes a car, the lawyer sues for part of what you paid (the whole repair under TLO, the deductible under All Risk): each level wins back')}{' '}
+              <NoTranslate>{Math.round(CRASH_RECOVERY_SHARE_PER_LEVEL * 100)}%</NoTranslate>, {t('paid')} <NoTranslate>{CRASH_RECOVERY_DAYS}</NoTranslate> {t('days later. Flood damage is not recoverable. Your level recovers:')}{' '}
+              <NoTranslate className="font-bold">{Math.round(getCrashRecoveryShare(lawyerRetainer) * 100)}%</NoTranslate>
             </p>
             <div className="mt-2 flex items-center gap-1" aria-label={`Level ${lawyerRetainer} of ${LAWYER_RETAINER_MAX_LEVEL}`}>
               {Array.from({ length: LAWYER_RETAINER_MAX_LEVEL }, (_, i) => (

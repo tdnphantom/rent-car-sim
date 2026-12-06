@@ -197,6 +197,20 @@ export const INREYEN_SPEED_MULT = 0.8;
 export const MECHANIC_MAX_LEVEL = 3;
 export const MASTER_WORKSHOP_OVERHAUL_MULT = 0.75;
 
+/** Auto Half-Overhaul (in-house mechanic): extra wear, in percent, at which an idle car is sent in */
+export const AUTO_HALF_OVERHAUL_RANGE = { min: 10, max: 50, step: 5, fixed: 25 } as const;
+
+/** A customer crash ends the trip on the spot and the car is towed home */
+export const TOW_FEE_CITY_IDR = 750_000;
+export const TOW_FEE_INTERCITY_IDR = 1_500_000;
+/** A trip this long one way counts as intercity for the tow fee */
+export const INTERCITY_ROUTE_KM = 60;
+/** Extra hours in the body shop when the tow truck is a third party */
+export const TOW_DELAY_HOURS = 12;
+/** Corporate Lawyer: share of a crash bill won back from the renter, per level, paid after the settlement delay */
+export const CRASH_RECOVERY_SHARE_PER_LEVEL = 0.15;
+export const CRASH_RECOVERY_DAYS = 3;
+
 /** Effective wear mileage: since new, or since the point the last overhaul moved it to. The odometer never goes back. */
 export const getWearKm = (v: { odometerKm: number; lastOverhaulKm?: number }): number =>
   Math.max(0, v.odometerKm - (v.lastOverhaulKm ?? 0));

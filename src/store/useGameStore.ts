@@ -1,5 +1,5 @@
 import {
-  DAYS_PER_YEAR, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
+  DAYS_PER_YEAR, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, AUTO_HALF_OVERHAUL_RANGE, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { DAYS_PER_PLATE_CYCLE, DEFAULT_STARTER, STARTER_PRESETS, DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
@@ -149,6 +149,7 @@ import type {
   LegalEntityType,
   TripEventKind,
   CashflowBook,
+  CrashRecovery,
 } from '../types/game';
 
 export const INITIAL_CASH_IDR = STARTER_PRESETS[DEFAULT_STARTER].cash;
@@ -262,6 +263,9 @@ interface GameActions {
   buyMechanicUpgrade: () => ActionResult;
   setAutoRefuelEnabled: (enabled: boolean) => void;
   setAutoRepairEnabled: (enabled: boolean) => void;
+  setAutoHalfOverhaulEnabled: (enabled: boolean) => void;
+  /** Master workshop only: extra wear (%) that sends a car for a half overhaul, 10–50 */
+  setAutoHalfOverhaulThreshold: (percent: number) => void;
   /** 0.5–1.0 in steps of 0.05: the share of a car's normal daily rate a booking must pay for a free class upgrade */
   setClassUpgradeMinRateRatio: (ratio: number) => void;
   /** Master mechanic only: the condition (%) at which idle cars are serviced automatically */
@@ -599,6 +603,11 @@ function readCashflow(save: Partial<GameState>): CashflowBook {
   return createCashflowFromLedger(Array.isArray(save.ledger) ? save.ledger : [], getCurrentDay(save.totalHoursElapsed ?? 0));
 }
 
+function sanitizeCrashRecoveries(raw: unknown): CrashRecovery[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((r): r is CrashRecovery => r && typeof r.id === 'string' && Number.isFinite(r.dueDay) && Number.isFinite(r.amount) && r.amount > 0 && typeof r.description === 'string');
+}
+
 function sanitizeCashLoans(raw: unknown): CashLoan[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(
@@ -658,6 +667,10 @@ function sanitizeUpgrades(raw: unknown): UpgradesState {
     classUpgradeMinRateRatio: Number.isFinite(u.classUpgradeMinRateRatio)
       ? Math.min(1, Math.max(0.5, Math.round((u.classUpgradeMinRateRatio as number) * 20) / 20))
       : 0.75,
+    autoHalfOverhaulEnabled: u.autoHalfOverhaulEnabled !== false,
+    autoHalfOverhaulThresholdPct: Number.isFinite(u.autoHalfOverhaulThresholdPct)
+      ? Math.min(AUTO_HALF_OVERHAUL_RANGE.max, Math.max(AUTO_HALF_OVERHAUL_RANGE.min, Math.round(u.autoHalfOverhaulThresholdPct as number)))
+      : AUTO_HALF_OVERHAUL_RANGE.fixed,
     mechanicThreshold: Number.isFinite(u.mechanicThreshold)
       ? Math.min(90, Math.max(20, Math.round(u.mechanicThreshold as number)))
       : 50,
@@ -718,6 +731,7 @@ function createInitialState(): GameState {
     ptUpgradedDay: undefined,
     financeDaily: [],
     cashflow: createCashflowBook(),
+    crashRecoveries: [],
     financeCursor: undefined,
     bankruptcyPromptDismissed: false,
     tipsEnabled: true,
@@ -1771,6 +1785,21 @@ export const useGameStore = create<GameStore>()(
       setAutoRepairEnabled: (enabled) =>
         set((state) => ({ upgrades: { ...state.upgrades, autoRepairEnabled: enabled } })),
 
+      setAutoHalfOverhaulEnabled: (enabled) =>
+        set((state) => (state.upgrades.inHouseMechanicLevel >= 2 ? { upgrades: { ...state.upgrades, autoHalfOverhaulEnabled: enabled } } : state)),
+
+      setAutoHalfOverhaulThreshold: (percent) =>
+        set((state) =>
+          state.upgrades.inHouseMechanicLevel >= MECHANIC_MAX_LEVEL && Number.isFinite(percent)
+            ? {
+                upgrades: {
+                  ...state.upgrades,
+                  autoHalfOverhaulThresholdPct: Math.min(AUTO_HALF_OVERHAUL_RANGE.max, Math.max(AUTO_HALF_OVERHAUL_RANGE.min, Math.round(percent / AUTO_HALF_OVERHAUL_RANGE.step) * AUTO_HALF_OVERHAUL_RANGE.step)),
+                },
+              }
+            : state
+        ),
+
       setClassUpgradeMinRateRatio: (ratio) =>
         set((state) =>
           Number.isFinite(ratio)
@@ -2742,6 +2771,7 @@ export const useGameStore = create<GameStore>()(
           ptUpgradedDay,
           financeDaily,
           cashflow,
+          crashRecoveries,
           financeCursor,
           bankruptcyPromptDismissed,
           starterCarPending,
@@ -2797,6 +2827,7 @@ export const useGameStore = create<GameStore>()(
             ptUpgradedDay,
             financeDaily,
             cashflow,
+            crashRecoveries,
             financeCursor,
             bankruptcyPromptDismissed,
             tipsEnabled,
@@ -2858,6 +2889,7 @@ export const useGameStore = create<GameStore>()(
             ptUpgradedDay: Number.isFinite(parsed.ptUpgradedDay) ? parsed.ptUpgradedDay : undefined,
             financeDaily: sanitizeFinanceDaily(parsed.financeDaily),
             cashflow: readCashflow(parsed),
+            crashRecoveries: sanitizeCrashRecoveries(parsed.crashRecoveries),
             financeCursor: typeof parsed.financeCursor === 'string' ? parsed.financeCursor : undefined,
             bankruptcyPromptDismissed: parsed.bankruptcyPromptDismissed === true,
             lastCharityEventDay: Number.isFinite(parsed.lastCharityEventDay) ? parsed.lastCharityEventDay : undefined,
@@ -3006,6 +3038,7 @@ export const useGameStore = create<GameStore>()(
           ptUpgradedDay: Number.isFinite(saved.ptUpgradedDay) ? saved.ptUpgradedDay : undefined,
           financeDaily: sanitizeFinanceDaily(saved.financeDaily),
           cashflow: persisted ? readCashflow(saved) : current.cashflow,
+          crashRecoveries: sanitizeCrashRecoveries(saved.crashRecoveries),
           financeCursor: typeof saved.financeCursor === 'string' ? saved.financeCursor : undefined,
           bankruptcyPromptDismissed: saved.bankruptcyPromptDismissed === true,
           lastCharityEventDay: Number.isFinite(saved.lastCharityEventDay) ? saved.lastCharityEventDay : undefined,
@@ -3056,6 +3089,7 @@ export const useGameStore = create<GameStore>()(
         ptUpgradedDay: state.ptUpgradedDay,
         financeDaily: state.financeDaily,
         cashflow: state.cashflow,
+        crashRecoveries: state.crashRecoveries,
         financeCursor: state.financeCursor,
         bankruptcyPromptDismissed: state.bankruptcyPromptDismissed,
         lastCharityEventDay: state.lastCharityEventDay,

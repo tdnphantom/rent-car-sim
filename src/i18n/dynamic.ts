@@ -82,6 +82,18 @@ const RULES: Rule[] = [
   }],
   [/^Loan installment \((\d+)\/(\d+)\): (.+)$/, (m) => `Cicilan pinjaman (${m[1]}/${m[2]}): ${m[3]}`],
   [/^Working-capital installment \((\d+)\/(\d+)\) · (.+)$/, (m) => `Cicilan modal kerja (${m[1]}/${m[2]}) · ${m[3]}`],
+  [/^Rental payout \(trip ended by a crash\): (.+)$/, (m) => `Pembayaran sewa (perjalanan berakhir karena tabrakan): ${m[1]}`],
+  [/^Third-party tow: (.+)$/, (m) => `Derek pihak ketiga: ${m[1]}`],
+  [/^Legal damage recovery from (.+?): (.+)$/, (m) => `Pemulihan ganti rugi hukum dari ${m[1]}: ${m[2]}`],
+  [/^Your lawyer settled a damage claim: \+(Rp [\d.]+)\.$/, (m) => `Pengacara Anda menyelesaikan klaim ganti rugi: +${m[1]}.`],
+  [/^In-house mechanic started a half overhaul on (.+?) at (\d+)% extra wear \((\d+)h\)\.$/, (m) => `Mekanik internal memulai overhaul ringan pada ${m[1]} dengan keausan ekstra ${m[2]}% (${m[3]} jam).`],
+  [
+    /^(?:(.+?): )?the renter crashed (.+?)\. The trip ended on the spot and the full payout of (Rp [\d.]+) stays yours\. Body repair cost (Rp [\d.]+); (?:your roadside team towed it home for free|a third-party tow cost (Rp [\d.]+) and adds (\d+)h in the workshop)\.(?: Your lawyer filed a claim for (Rp [\d.]+), due in (\d+) days\.)?$/,
+    (m) =>
+      `${m[1] ? `${m[1]}: ` : ''}penyewa menabrakkan ${m[2]}. Perjalanan berakhir di tempat dan bayaran penuh ${m[3]} tetap menjadi milik Anda. Perbaikan bodi ${m[4]}; ${
+        m[5] ? `derek pihak ketiga ${m[5]} dan menambah ${m[6]} jam di bengkel` : 'tim bantuan darurat Anda menderek mobil pulang gratis'
+      }.${m[7] ? ` Pengacara Anda mengajukan klaim ${m[7]}, jatuh tempo dalam ${m[8]} hari.` : ''}`,
+  ],
   [/^Rental payout: (.+)$/, (m) => `Pembayaran sewa: ${m[1]}`],
   [/^Special Charter payout: (.+)$/, (m) => `Pembayaran Sewa Khusus: ${m[1]}`],
   [/^Special Charter breach penalty: (.+)$/, (m) => `Denda pelanggaran Sewa Khusus: ${m[1]}`],

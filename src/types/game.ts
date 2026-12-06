@@ -593,6 +593,18 @@ export interface UpgradesState {
   autoRepairEnabled: boolean;
   /** Master mechanic only: service idle cars at or below this condition (%) */
   mechanicThreshold: number;
+  /** Master mechanic and up: send idle cars in for a half overhaul by themselves (default on) */
+  autoHalfOverhaulEnabled?: boolean;
+  /** Extra wear (%) that triggers it: fixed at 25 for the master mechanic, 10–50 at the master workshop */
+  autoHalfOverhaulThresholdPct?: number;
+}
+
+/** A damage claim against a renter who crashed, paid out once the lawyer settles it */
+export interface CrashRecovery {
+  id: string;
+  dueDay: number;
+  amount: number;
+  description: string;
 }
 
 export interface UtilityDispatch {
@@ -737,6 +749,7 @@ export interface GameState {
   /** Rolling 360-day revenue / operating cost per day, used for the PT's PPh Badan */
   financeDaily?: DailyFinance[];
   cashflow?: CashflowBook;
+  crashRecoveries?: CrashRecovery[];
   /** Id of the newest ledger entry already counted into financeDaily */
   financeCursor?: string;
   financialManager?: HiredFinancialManager | null;
