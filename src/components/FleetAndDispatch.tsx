@@ -39,6 +39,7 @@ import {
   hasTerrainPerk,
   applySubsidizedPayoutCut,
   applyUsedPayoutCut,
+  getGenerationRateMult,
   calculateRefuelQuote,
   canUseSubsidizedFuel,
   blendSubsidizedShare,
@@ -51,8 +52,10 @@ import {
   describeRentalPhase,
   getCatalogItem,
   getFuelPrices,
-  CATEGORY_LABEL,
-  CATEGORY_RANK,
+  BODY_LABEL,
+  CLASS_LABEL,
+  CLASS_RANK,
+  getBookingClass,
   autoDispatchSecondsLeft,
   canFulfillRequest,
   applyOffColorCut,
@@ -90,9 +93,10 @@ import { showToast } from '../utils/toast';
 import { CompactVehicleRow } from './CompactVehicleRow';
 import { LeaseBadge } from './LeaseBadge';
 import { MileageBadge } from './MileageBadge';
-import { getRestorationCost, getWearKm, RESTORATION_HOURS, MASTER_WORKSHOP_OVERHAUL_MULT, MAX_FULL_OVERHAULS, MECHANIC_MAX_LEVEL } from '../data/legalConfig';
+import { OLDER_GEN_RATE_CUT, getRestorationCost, getWearKm, RESTORATION_HOURS, MASTER_WORKSHOP_OVERHAUL_MULT, MAX_FULL_OVERHAULS, MECHANIC_MAX_LEVEL } from '../data/legalConfig';
 import { InreyenBadge } from './InreyenBadge';
 import { PowertrainBadge } from './PowertrainBadge';
+import { TierBadge } from './TierBadge';
 import { CarIllustration } from './CarIllustration';
 import { GarageToolbar } from './GarageToolbar';
 import {
@@ -173,7 +177,7 @@ export const FleetAndDispatch: React.FC = () => {
   const getEligibleVehicles = (req: RentalRequest): OwnedVehicle[] => {
     const rank = (v: OwnedVehicle) => {
       const spec = getCatalogItem(v.catalogId);
-      return spec ? CATEGORY_RANK[spec.category] : 99;
+      return spec ? CLASS_RANK[getBookingClass(spec)] : 99;
     };
     return fleet.filter((v) => canFulfillRequest(v, req, livery)).sort((a, b) => rank(a) - rank(b));
   };
@@ -484,6 +488,15 @@ export const FleetAndDispatch: React.FC = () => {
                             )}
                           </span>
                           <PowertrainBadge spec={spec} />
+                          <TierBadge spec={spec} />
+                          {vehicle.isRefurbished && (
+                            <span className="rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-teal-300">{t('Refurbished')}</span>
+                          )}
+                          {getGenerationRateMult(spec, vehicle.isRefurbished) < 1 && (
+                            <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300" title={t('Customers pay less for older-generation and refurbished cars')}>
+                              <NoTranslate>−{Math.round(OLDER_GEN_RATE_CUT * 100)}%</NoTranslate> {t('Older-Gen Rate')}
+                            </span>
+                          )}
                           <LeaseBadge vehicleUid={vehicle.uid} />
                           <span className="inline-flex items-center gap-1.5 rounded bg-slate-800 px-2 py-0.5 font-mono text-xs font-medium text-amber-300">
                             <ColorSwatch colorId={vehicle.paintColor ?? companyColor} />
@@ -552,7 +565,7 @@ export const FleetAndDispatch: React.FC = () => {
                           )}
                         </div>
                         <p className="mt-0.5 text-xs text-slate-400">
-                          {vehicle.modelYear ?? spec.year} · {spec.trim} · {CATEGORY_LABEL[spec.category]} · {spec.transmission} ·{' '}
+                          {vehicle.modelYear ?? spec.year} · {spec.trim} · {t(BODY_LABEL[spec.category])} · {spec.transmission} ·{' '}
                           {spec.seats}{' '}{t('seats ·')}{' '}<NoTranslate>{Math.round(vehicle.odometerKm).toLocaleString('id-ID')} km</NoTranslate>{' '}
                           <MileageBadge odometerKm={getWearKm(vehicle)} />
                           {vehicle.overhaulCount ? (
@@ -1031,7 +1044,7 @@ export const FleetAndDispatch: React.FC = () => {
                     {/* Requirements Badges */}
                     <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs">
                       <span className="rounded bg-indigo-500/15 px-2 py-0.5 font-medium uppercase text-indigo-300">
-                        {CATEGORY_LABEL[req.requiredCategory]}
+                        {t(CLASS_LABEL[req.requiredCategory])}
                       </span>
                       <span className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-slate-300">
                         <Users className="h-3 w-3" />
@@ -1232,7 +1245,7 @@ export const FleetAndDispatch: React.FC = () => {
                                   {getOffColorPayoutMult(veh, livery) < 1 ? t('[Off-brand −5%] ') : ''}
                                   {spec && isClassUpgrade(spec, req) ? t('[Class Upgrade · Same Rate] ') : ''}
                                   <NoTranslate>{spec?.brand}</NoTranslate> <NoTranslate>{spec?.model}</NoTranslate>
-                                  {veh.isUsed ? ` (${t('Used')} −${Math.round((veh.usedPayoutCut ?? 0) * 100)}%)` : ''} (
+                                  {veh.isUsed && (veh.usedPayoutCut ?? 0) > 0 ? ` (${t('Used')} −${Math.round((veh.usedPayoutCut ?? 0) * 100)}%)` : ''} (
                                   <NoTranslate>{veh.plateNumber}</NoTranslate>) — {Math.round(veh.condition)}{t('% cond')}
                                 </option>
                               );
@@ -1255,7 +1268,7 @@ export const FleetAndDispatch: React.FC = () => {
                               ? t('No unit meets the Special Charter requirements')
                               : req.requires4x4
                               ? t('No ready 4x4 available (this booking needs one)')
-                              : `${t('No ready')} ${CATEGORY_LABEL[req.requiredCategory]} (${t('or higher')}) ${t('unit available')}`}
+                              : `${t('No ready')} ${t(CLASS_LABEL[req.requiredCategory])} (${t('or higher')}) ${t('unit available')}`}
                         </p>
                       )}
                     </div>
@@ -1339,7 +1352,7 @@ export const FleetAndDispatch: React.FC = () => {
                               : 'border-amber-500/30 bg-amber-500/10 text-amber-100'
                           }`}
                         >
-                          <strong>{t('Free class upgrade.')}</strong>{' '}{t('This')}{' '}{CATEGORY_LABEL[spec.category]}{' '}{t('usually earns')}{' '}
+                          <strong>{t('Free class upgrade.')}</strong>{' '}{t('This')}{' '}{t(CLASS_LABEL[getBookingClass(spec)])}{' '}{t('usually earns')}{' '}
                           <NoTranslate>{formatIDR(spec.baseDailyRate)}</NoTranslate>{t('/day, but this booking pays')}{' '}<NoTranslate>{formatIDR(perDay)}</NoTranslate>{t('/day')}
                           {lessPct > 0 ? ` (${lessPct}% ${t('less')})` : ''}.
                           {eco && (

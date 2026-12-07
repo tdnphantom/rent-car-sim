@@ -157,30 +157,27 @@ const PROFILES: Record<Shape, Profile> = {
   },
 };
 
-/** Category picks the family; a few model names change the silhouette within it */
+/** Body style and tier pick the family; a few model names change the silhouette within it */
 const getShape = (spec: VehicleCatalogItem): Shape => {
   const model = spec.model;
+  if (/Mustang|Camaro|Corvette|GR86|MX-5|Type R|Supra|Cayman|^911|^Z$|^M2$/i.test(model)) return 'coupe';
+  if (/F-150|Sierra|Hummer|Gladiator/i.test(model)) return 'truck';
+  if (/Escalade|Suburban|Yukon/i.test(model)) return 'bigSuv';
+  if (spec.driveType === '4x4') return /Hilux|Triton|Ranger/i.test(model) ? 'pickup' : 'offroad';
+  const tier = spec.subCategory ?? 'standard';
   switch (spec.category) {
     case 'lcgc':
     case 'city':
-      if (/Vios/i.test(model)) return 'sedan';
       return /Air EV|Wagon R|Binguo|VF 3|Seres E1/i.test(model) ? 'tallCity' : 'hatch';
+    case 'sedan':
+      return tier === 'special' ? 'limo' : 'sedan';
     case 'mpv':
-      return /Hiace|\bD9\b|Gran Max|Luxio|Gelora/i.test(model) ? 'van' : 'mpv';
+      if (tier !== 'standard') return 'luxVan';
+      return /Luxio/i.test(model) ? 'van' : 'mpv';
     case 'suv':
-      return 'suv';
-    case '4x4':
-      return /Hilux|Triton|Ranger/i.test(model) ? 'pickup' : 'offroad';
-    case 'luxury':
-      if (/^Cooper/i.test(model)) return 'hatch';
-      if (/Alphard|\bD9\b|ID\. Buzz|^V 250/i.test(model)) return 'luxVan';
-      return /\bQ[357]\b|\bGL[AC]\b|\bX[15]\b|Evoque|Velar|CX-60|bZ4X|Lyriq|\bEX30\b|\bXC[469]0\b|Countryman|Enyaq|VF 9/i.test(model) ? 'luxSuv' : 'sedan';
-    case 'special':
-      if (/John Cooper/i.test(model)) return 'hatch';
-      if (/Mustang|Camaro|Corvette|GR86|MX-5|Type R|Supra|^Z$|^M2$/i.test(model)) return 'coupe';
-      if (/F-150/i.test(model)) return 'truck';
-      if (/Escalade|Suburban/i.test(model)) return 'bigSuv';
-      return 'limo';
+      return tier === 'standard' ? 'suv' : 'luxSuv';
+    case 'commercial':
+      return /Triton/i.test(model) ? 'pickup' : 'van';
   }
 };
 

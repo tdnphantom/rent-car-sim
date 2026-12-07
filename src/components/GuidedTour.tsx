@@ -135,6 +135,27 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       ),
     },
     {
+      id: 'classes',
+      target: 'dealer-toggle',
+      tab: 'dealership',
+      title: t('Body styles and tiers'),
+      body: (
+        <>
+          <p><Rich>{t('The top tabs sort cars by **body style**: **LCGC**, **City Car**, **MPV**, **SUV**, **Sedan** (with the sports coupes) and **Commercial** (pickups and vans).')}</Rich></p>
+          <p>
+            <Pill tone="amber">{t('Premium')}</Pill>{' '}
+            <Rich>{t('Business and wedding cars. They serve **Premium** bookings, mostly from companies, and any ordinary class below.')}</Rich>
+          </p>
+          <p>
+            <Pill tone="sky">{t('Special')}</Pill>{' '}
+            <Rich>{t('Flagships and exotics, the highest class. Only these can serve **VIP jobs**.')}</Rich>
+          </p>
+          <p><Rich>{t('A **4x4** badge marks four-wheel drive for rough roads and remote relief. It sits on SUVs and pickups and pays higher annual tax.')}</Rich></p>
+          <p><Rich>{t('Type in the **search box** (a brand, model, **SUV**, **premium**, **EV**, **AWD**...) or use the **Tier** buttons and **4x4 only** to narrow the list, then **sort** by price, daily rate or efficiency.')}</Rich></p>
+        </>
+      ),
+    },
+    {
       id: 'powertrain',
       target: 'dealer-toggle',
       tab: 'dealership',
@@ -154,7 +175,7 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
             <Pill tone="sky">PHEV</Pill>{' '}
             <Rich>{t('A **plug-in hybrid** sits in between: **20% less** wear, **65% less PKB** and **30% dearer** service. No Pertalite either.')}</Rich>
           </p>
-          <p><Rich>{t('Green occasions such as **Earth Day**, summits and foreign state visits book **Special Charters** and **VIP jobs** that accept only **hybrid or electric** cars, some of them **fully electric** only. **Non-ATPM** cars are imports that pay **25%** more annual tax (PKB); the flagship ones can serve VIP jobs. In the Dealership, filter by **fuel type**, **seats**, **transmission** and **legality** to find what you need.')}</Rich></p>
+          <p><Rich>{t('Green occasions such as **Earth Day**, summits and foreign state visits book **Special Charters** and **VIP jobs** that accept only **hybrid or electric** cars, some of them **fully electric** only. **Non-ATPM** cars are imports that pay **25%** more annual tax (PKB); the flagship ones can serve VIP jobs. In the Dealership, filter by **powertrain**, **seats**, **transmission** and **legality** to find what you need.')}</Rich></p>
           <p className="text-xs text-slate-400"><Rich>{t('The 5-year plate renewal costs the same for every type.')}</Rich></p>
         </>
       ),
@@ -175,11 +196,24 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       title: t('Reading a used car card'),
       body: (
         <>
-          <p><Rich>{t('The **condition bar** shows how worn it is (green is good, red is rough). **km** and **year** tell you its age. The **income cut** is how much less it earns on every rental.')}</Rich></p>
+          <p><Rich>{t('The **condition bar** shows how worn it is (green is good, red is rough). **km** and **year** tell you its age. Some **older generations**, from **2018** on, are sold **only here**. The **income cut** is how much less it earns on every rental.')}</Rich></p>
           <p><Rich>{t('The car drawing is outlined in the unit\'s **paint colour** (new cars show your company colour). Dark paints get a soft grey glow so they stay visible.')}</Rich></p>
           <p><Rich>{t('The colour line shows whether it matches your fleet. A **respray** is optional and done later in the Garage; its price is shown.')}</Rich></p>
           <p><Rich>{t('In a hurry? For a car in another colour, **Buy & Respray** (or **Sign & Respray** on a lease) pays the fee up front, and the car spends **24 hours** in the paint booth.')}</Rich></p>
           <p><Rich>{t('**Plate city** matters too: a car with another city\'s plate pays **10% extra annual tax** until you re-plate it (a **mutasi**, a small fee).')}</Rich></p>
+        </>
+      ),
+    },
+    {
+      id: 'refurbished',
+      target: 'dealer-refurb-tab',
+      tab: 'dealership',
+      title: t('Certified Refurbished'),
+      body: (
+        <>
+          <p><Rich>{t('A third lot: **2018–2022** models and the odd recent fleet return, already restored to **85–92%** condition. The price is **78–88%** of the list price, and the whole stock changes every **3 days**.')}</Rich></p>
+          <p><Rich>{t('The catch: **1 of 2** full overhauls is already used, loans run **36 months** at most at **1,5%** over new-car rates, and they resell for much less than you paid.')}</Rich></p>
+          <p><Rich>{t('Refurbished cars, and any **2018–2022** model wherever you bought it, earn **8% less** per rental. They count as used, so no **Special Charters** needing a new unit and no **VIP jobs**.')}</Rich></p>
         </>
       ),
     },
@@ -245,10 +279,10 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
         <>
           <p><Rich>{t('Every car comes with **TLO** insurance. Switch a car to **All Risk** (about **3,5%** of its new price per year, renewed by itself) and a collision costs you only **Rp 500 ribu**. With TLO you pay the whole body repair (**4–8%** of the price).')}</Rich></p>
           <p><Rich>{t('Accidents are likelier in **rush hour**, on **rural or highland** roads and with a car below **60%** condition. When a renter crashes, the trip **ends on the spot** and you **keep the full payout**. The car is towed home and spends **1–2 days** in the workshop, which gives back the condition the crash took. Your own **Roadside Assistance** tows it free and without delay; otherwise a tow costs **Rp 750 ribu** in town or **Rp 1,5 juta** between towns and adds **12 hours**.')}</Rich></p>
-          <p><Rich>{t('Petrol cars let you pick **RON 90** or **RON 92+**. **RON 92+** costs **15%** more at every refuel and is the default for **SUV, 4x4, Luxury** and cars from **Rp 350 juta**. On RON 90 those engines **knock**: **40%** faster wear and now and then a fouled injector (**Rp 2,5–8 juta**).')}</Rich></p>
-          <p><Rich>{t('In **Jakarta, Semarang and Surabaya**, a **Banjir** can last **2–4 days**. **SUV and 4x4** bookings then pay **25%** more, but a petrol or diesel **LCGC or City Car** sent out risks **water-hammer**: **Rp 15–35 juta** and **3 days** in the workshop. All Risk covers **70%** of it, TLO nothing. Auto-dispatch keeps low cars without All Risk at home.')}</Rich></p>
+          <p><Rich>{t('Petrol cars let you pick **RON 90** or **RON 92+**. **RON 92+** costs **15%** more at every refuel and is the default for **SUVs, pickups, 4x4, Premium and Special** cars and any car from **Rp 350 juta**. On RON 90 those engines **knock**: **40%** faster wear and now and then a fouled injector (**Rp 2,5–8 juta**).')}</Rich></p>
+          <p><Rich>{t('In **Jakarta, Semarang and Surabaya**, a **Banjir** can last **2–4 days**. **SUVs of every tier, pickups and 4x4** are flood-proof. Their bookings then pay **25%** more, but a petrol or diesel **LCGC or City Car** sent out risks **water-hammer**: **Rp 15–35 juta** and **3 days** in the workshop. All Risk covers **70%** of it, TLO nothing. Auto-dispatch keeps low cars without All Risk at home.')}</Rich></p>
           <p><Rich>{t('**Safety net:** while your cash is under **Rp 100 juta**, there are no crashes, no water-hammer and no pawned cars, so you can recover.')}</Rich></p>
-          <p><Rich>{t('A rental of **2 days or more** carries a small risk (higher for **MPV, SUV and Luxury**) that the renter **pawns the car**: no rent, **5–10 days** missing and **35%** condition lost, or never found and insurance pays **85%** of its new price. The **GPS Tracker & Kill-Switch** in Upgrades (**Rp 18 juta**, PT **Rp 35 juta**) brings it back in **24 hours** (**12** with a Corporate Lawyer) with only **5%** wear.')}</Rich></p>
+          <p><Rich>{t('A rental of **2 days or more** carries a small risk (higher for **MPV, SUV and Premium**) that the renter **pawns the car**: no rent, **5–10 days** missing and **35%** condition lost, or never found and insurance pays **85%** of its new price. The **GPS Tracker & Kill-Switch** in Upgrades (**Rp 18 juta**, PT **Rp 35 juta**) brings it back in **24 hours** (**12** with a Corporate Lawyer) with only **5%** wear.')}</Rich></p>
         </>
       ),
     },
@@ -261,10 +295,10 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       body: (
         <>
           <p><Rich>{t('This is a **booking request**. It tells you who wants a car, where they\'re going, how many days, and the money you\'ll get (**payout**). Requests **expire**, so answer them in time.')}</Rich></p>
-          <p><Rich>{t('The tag shows the **class** wanted: LCGC, City Car, MPV, SUV, 4x4, Luxury or Special. A higher-class car can take it as a free upgrade at the same pay, but it\'s usually not worth it.')}</Rich></p>
+          <p><Rich>{t('The tag shows the **class** wanted: LCGC, City Car, MPV, SUV, 4x4, Premium or Special. Vans count as MPV, pickups as SUV and ordinary sedans as City Car. A higher-class car can take it as a free upgrade at the same pay, but it\'s usually not worth it.')}</Rich></p>
           <p><Rich>{t('Watch for two badges. **Rural / Highland** means rough roads: a **4x4** sent there earns **+15%** and wears **30% less**. **4x4 Mandatory** means only a 4x4 can do it (no other class, however fancy). It pays true 4x4 rates.')}</Rich></p>
           <p><Rich>{t('From **45%** reputation (and no PR scandal), a **Special Charter** may appear with a purple badge. It pays **double**, but only takes a unit **bought new**, in the upper price range of its class, with **85%+ condition** and **80%+ fuel**. No LCGC. If a breakdown is left unfixed or police stop the car over unpaid tax, you lose the pay and **4 reputation** and pay a **penalty of 1.5× the booking**. A clean job gives **+1**. Auto-Dispatch needs **Level 2** to take one.')}</Rich></p>
-          <p><Rich>{t('Some Special Charters are **Petrolhead Charters**: they pay **2.2×** but accept only **pure petrol or diesel** cars, never a hybrid or EV, and some demand a **manual**. Well-kept used cars are welcome. From the Special class only **performance coupes** count.')}</Rich></p>
+          <p><Rich>{t('Some Special Charters are **Petrolhead Charters**: they pay **2.2×** but accept only **pure petrol or diesel** cars, never a hybrid or EV, and some demand a **manual**. Well-kept used cars are welcome. Of the Special tier only **performance coupes** count.')}</Rich></p>
           <p className="text-xs text-slate-400"><Rich>{t('This first one is a gift to practise with. Normally new requests show up as the clock runs.')}</Rich></p>
         </>
       ),

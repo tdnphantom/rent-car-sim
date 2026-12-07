@@ -1,4 +1,4 @@
-import type { LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype, CarCategory, StarterDifficulty } from '../types/game';
+import type { LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype, VehicleCategory, StarterDifficulty } from '../types/game';
 
 export const DAYS_PER_YEAR = 360;
 export const DAYS_PER_PLATE_CYCLE = 1800; // 5 in-game years
@@ -365,7 +365,7 @@ export const WATER_HAMMER_HOURS = 72;
 
 /** Rental scam / pawning, rolled when a rental of 2 days or more ends */
 export const SCAM_BASE_CHANCE = 0.006;
-export const SCAM_CATEGORY_MULT: Record<string, number> = { mpv: 1.5, suv: 1.5, luxury: 2 };
+export const SCAM_CATEGORY_MULT: Record<string, number> = { mpv: 1.5, suv: 1.5, premium: 2 };
 export const SCAM_MIN_HOURS = 48;
 export const SCAM_RECOVERY_HOURS: [number, number] = [120, 240];
 export const SCAM_WEAR = 35;
@@ -389,7 +389,7 @@ export const FOULING_COST_IDR: [number, number] = [2_500_000, 8_000_000];
  * Starter backgrounds offered to a new company. The car is either one model (an id in cars.json) or a
  * random one from a whole category. A gift car cannot be sold for cash.
  */
-export const STARTER_PRESETS: Record<StarterDifficulty, { label: string; blurb: string; cash: number; vehicleId?: string; randomCategory?: CarCategory; isGift?: boolean }> = {
+export const STARTER_PRESETS: Record<StarterDifficulty, { label: string; blurb: string; cash: number; vehicleId?: string; randomCategory?: VehicleCategory; isGift?: boolean }> = {
   born_rich: { label: 'Born Rich', blurb: 'A family gift: plenty of cash and a new electric SUV.', cash: 250_000_000, vehicleId: 'dyb-atto-3-superior', isGift: true },
   lucky_guy: { label: 'Lucky Guy', blurb: 'A comfortable start with a surprise LCGC.', cash: 150_000_000, randomCategory: 'lcgc' },
   modal_nyali: { label: 'Pure Grit', blurb: 'Little cash, one honest seven-seater, all courage.', cash: 100_000_000, vehicleId: 'sundats-go-plus-panca-t-mt' },
@@ -398,3 +398,21 @@ export const DEFAULT_STARTER: StarterDifficulty = 'modal_nyali';
 
 /** Below this cash balance there are no collisions, water-hammer damage or pawned cars */
 export const MERCY_CASH_FLOOR_IDR = 100_000_000;
+
+/** Certified Refurbished: the stock, what each unit rolls, and the price of the convenience */
+export const REFURB = {
+  stock: { min: 6, max: 8 },
+  refreshDays: 3,
+  condition: { min: 85, max: 92 },
+  odometerKm: { min: 40_000, max: 85_000 },
+  priceShare: { min: 0.78, max: 0.88 },
+  pkbDays: { min: 180, max: 360 },
+  /** Share of the stock that is a 1-2 year old fleet return of a current model */
+  fleetReturnShare: 0.2,
+  maxTenorMonths: 36,
+  aprSurcharge: 0.015,
+} as const;
+
+/** Model years that count as an older generation, and what customers knock off their rate */
+export const OLDER_GEN_YEARS = { from: 2018, to: 2022 } as const;
+export const OLDER_GEN_RATE_CUT = 0.08;

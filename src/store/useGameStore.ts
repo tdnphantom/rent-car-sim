@@ -1,5 +1,5 @@
 import {
-  DAYS_PER_YEAR, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, AUTO_HALF_OVERHAUL_RANGE, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
+  DAYS_PER_YEAR, REFURB, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, AUTO_HALF_OVERHAUL_RANGE, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { DAYS_PER_PLATE_CYCLE, DEFAULT_STARTER, STARTER_PRESETS, DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
@@ -9,7 +9,7 @@ import {
   calculateMonthlyInstallment,
   calculateLoanPayoff,
   calculateRefuelQuote,
-  VEHICLE_CATALOG,
+  NEW_CAR_CATALOG,
   calculateResaleValue,
   createCustomRentalRequest,
   createRentalRequest,
@@ -90,8 +90,11 @@ import {
   getOverhaulQuote,
   CHARTER_MIN_CONDITION,
   CHARTER_MIN_FUEL,
-  CATEGORY_LABEL,
-  normalizeCategory,
+  CLASS_LABEL,
+  normalizeBookingClass,
+  getBookingClass,
+  getTier,
+  is4x4,
   DEFAULT_UPGRADES,
   getRouteHubs,
   calculateRepaintCost,
@@ -106,6 +109,7 @@ import {
   TICK_HOURS,
   type CustomRequestSpec,
   createUsedListing,
+  createRefurbStock,
   DAYS_PER_MONTH,
   generatePlateNumber,
   getCatalogItem,
@@ -343,6 +347,8 @@ interface GameActions {
   cheatStartMarketEvent: (kind: MarketEventKind) => ActionResult;
   cheatClearMarketEvents: () => void;
   cheatRefreshUsedLot: () => void;
+  /** Fills the Certified Refurbished lot if it is missing or stale (older saves, paused games) */
+  ensureRefurbStock: () => void;
   cheatSpawnVipOffer: () => void;
   /** Adds a Special Charter booking now, ignoring reputation, scandal and the open-charter limit */
   cheatSpawnSpecialCharter: (flavour?: 'green' | 'petrolhead') => void;
@@ -485,7 +491,7 @@ const starterTaxCycle = (day: number) => ({
 /** The free, brand-new first car of a company: company paint, HQ plate, tax cycles starting today */
 function createStarterVehicle(state: GameState, cityId: string, platePrefix: string, difficulty: StarterDifficulty): OwnedVehicle | null {
   const preset = STARTER_PRESETS[difficulty];
-  const pool = VEHICLE_CATALOG.filter((c) => c.category === preset.randomCategory);
+  const pool = NEW_CAR_CATALOG.filter((c) => c.category === preset.randomCategory);
   const catalog = preset.vehicleId ? getCatalogItem(preset.vehicleId) : pool[Math.floor(Math.random() * pool.length)];
   if (!catalog) return null;
   return {
@@ -529,6 +535,15 @@ function vehicleFromListing(listing: UsedCarListing, now: number, day: number): 
     usedPayoutCut: listing.payoutCut,
     // Delivered as it stands; a respray is an optional Garage job
     paintColor: getListingPaintId(listing),
+    ...(listing.isRefurbished
+      ? {
+          isRefurbished: true,
+          // The factory overhaul: wear mileage starts again, and one full overhaul is left
+          overhaulCount: 1,
+          lastOverhaulKm: listing.odometerKm,
+          lastAnnualTaxDay: day - (DAYS_PER_YEAR - (listing.pkbDaysRemaining ?? DAYS_PER_YEAR)),
+        }
+      : {}),
   };
 }
 
@@ -636,7 +651,7 @@ function sanitizeLegalEntity(raw: unknown): GameState['legalEntity'] {
 
 /** Bookings saved before the class revamp asked for 'economy', which is now LCGC */
 function migrateRequests(requests: RentalRequest[]): RentalRequest[] {
-  return requests.map((r) => ({ ...r, requiredCategory: normalizeCategory(r.requiredCategory) }));
+  return requests.map((r) => ({ ...r, requiredCategory: normalizeBookingClass(r.requiredCategory) }));
 }
 
 /** Upgrades from older or hand-edited saves: anything missing or out of range falls back to the default */
@@ -699,6 +714,8 @@ function createInitialState(): GameState {
     marketEvents: [],
     // Start with a few cars already on the used lot
     usedListings: Array.from({ length: 5 }, () => createUsedListing(8)),
+    refurbListings: createRefurbStock(8),
+    refurbRefreshAtHour: 8 + REFURB.refreshDays * 24,
     fleet: [],
     requests: [],
     loans: [],
@@ -788,6 +805,7 @@ export const useGameStore = create<GameStore>()(
         const state = get();
         const catalog = getCatalogItem(catalogId);
         if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
+        if (catalog.usedOnly) return { ok: false, error: 'This model is no longer sold new. Look for it in the used market.' };
         const capError = fleetCapError(state);
         if (capError) return { ok: false, error: capError };
         if (state.cash < catalog.buyPrice) {
@@ -835,6 +853,7 @@ export const useGameStore = create<GameStore>()(
         const state = get();
         const catalog = getCatalogItem(catalogId);
         if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
+        if (catalog.usedOnly) return { ok: false, error: 'This model is no longer sold new. Look for it in the used market.' };
         const capError = fleetCapError(state);
         if (capError) return { ok: false, error: capError };
         if (isScandalActive(state.scandalUntilDay, getCurrentDay(state.totalHoursElapsed))) {
@@ -918,7 +937,7 @@ export const useGameStore = create<GameStore>()(
         const hubs = getRouteHubs(state.hqCityId);
         const request = createCustomRentalRequest({
           customerName: 'Budi Santoso',
-          category: spec.category,
+          category: getBookingClass(spec),
           minSeats: Math.min(spec.seats, 4),
           durationDays: 1,
           payout: Math.round((spec.baseDailyRate * 1.05) / 5000) * 5000,
@@ -1213,7 +1232,7 @@ export const useGameStore = create<GameStore>()(
 
       buyUsedCash: (listingId, respray = false) => {
         const state = get();
-        const found = findListing(state.usedListings, listingId);
+        const found = findListing([...state.usedListings, ...(state.refurbListings ?? [])], listingId);
         if (!found) return { ok: false, error: 'This car has already been sold.' };
         const { listing, catalog } = found;
         const capError = fleetCapError(state);
@@ -1229,13 +1248,14 @@ export const useGameStore = create<GameStore>()(
           cash: state.cash - listing.price - paint.cost,
           fleet: [...state.fleet, vehicle],
           usedListings: state.usedListings.filter((l) => l.id !== listingId),
+          refurbListings: (state.refurbListings ?? []).filter((l) => l.id !== listingId),
           ledger: [
             {
               id: `led-${currentDay}-${Math.random().toString(36).slice(2, 8)}`,
               day: currentDay,
               type: 'expense',
               category: 'purchase',
-              description: `Used purchase: ${catalog.brand} ${catalog.model} ${listing.modelYear} (${listing.plateNumber}) from ${listing.sellerName}`,
+              description: `${listing.isRefurbished ? 'Refurbished' : 'Used'} purchase: ${catalog.brand} ${catalog.model} ${listing.modelYear} (${listing.plateNumber}) from ${listing.sellerName}`,
               amount: listing.price,
             } satisfies LedgerEntry,
             ...paint.ledger,
@@ -1247,7 +1267,7 @@ export const useGameStore = create<GameStore>()(
 
       buyUsedInstallment: (listingId, bankId, downPaymentPercent, tenorMonths, respray = false) => {
         const state = get();
-        const found = findListing(state.usedListings, listingId);
+        const found = findListing([...state.usedListings, ...(state.refurbListings ?? [])], listingId);
         if (!found) return { ok: false, error: 'This car has already been sold.' };
         const { listing, catalog } = found;
         const capError = fleetCapError(state);
@@ -1259,7 +1279,10 @@ export const useGameStore = create<GameStore>()(
         const bank = getBank(bankId);
         const bankError = checkBankTerms(state, bank, downPaymentPercent, tenorMonths);
         if (bankError || !bank) return { ok: false, error: bankError ?? 'Choose a bank.' };
-        const rate = getBankRate(bank, state.centralBankRate, true, getBackToBackDiscount(state.legalEntity, state.depositos, bank.id));
+        if (listing.isRefurbished && tenorMonths > REFURB.maxTenorMonths) {
+          return { ok: false, error: `Refurbished cars can be financed for at most ${REFURB.maxTenorMonths} months.` };
+        }
+        const rate = getBankRate(bank, state.centralBankRate, listing.isRefurbished ? 'refurbished' : true, getBackToBackDiscount(state.legalEntity, state.depositos, bank.id));
 
         const clampedDp = Math.min(80, Math.max(bank.minDownPaymentPercent, downPaymentPercent));
         const { downPayment, principal, monthlyInstallment } = calculateMonthlyInstallment(
@@ -1299,13 +1322,14 @@ export const useGameStore = create<GameStore>()(
           fleet: [...state.fleet, vehicle],
           loans: [...state.loans, loan],
           usedListings: state.usedListings.filter((l) => l.id !== listingId),
+          refurbListings: (state.refurbListings ?? []).filter((l) => l.id !== listingId),
           ledger: [
             {
               id: `led-${currentDay}-${Math.random().toString(36).slice(2, 8)}`,
               day: currentDay,
               type: 'expense',
               category: 'down_payment',
-              description: `DP (${clampedDp}%) used · ${bank.name}: ${catalog.brand} ${catalog.model} ${listing.modelYear} (${listing.plateNumber})`,
+              description: `DP (${clampedDp}%) ${listing.isRefurbished ? 'refurbished' : 'used'} · ${bank.name}: ${catalog.brand} ${catalog.model} ${listing.modelYear} (${listing.plateNumber})`,
               amount: downPayment,
             } satisfies LedgerEntry,
             ...paint.ledger,
@@ -1344,7 +1368,7 @@ export const useGameStore = create<GameStore>()(
           }
           if (request.requiresIceOnly) {
             if (getPowertrainType(catalog) !== 'ice') return { ok: false, error: 'Petrolhead Charters only accept pure petrol or diesel cars.' };
-            if (catalog.category === 'special' && !catalog.isPerformanceCoupe) return { ok: false, error: 'From the Special class, Petrolhead Charters only accept performance coupes.' };
+            if (getTier(catalog) === 'special' && !catalog.isPerformanceCoupe) return { ok: false, error: 'From the Special class, Petrolhead Charters only accept performance coupes.' };
             if (request.requiresManual && catalog.transmission !== 'MT') return { ok: false, error: 'This Petrolhead Charter needs a manual gearbox.' };
           }
           if (request.isSpecialCharter) {
@@ -1364,7 +1388,7 @@ export const useGameStore = create<GameStore>()(
                   : 'Relief missions need a 7-seat MPV, SUV or 4x4.',
             };
           }
-          if (request.requires4x4 && catalog.category !== '4x4') {
+          if (request.requires4x4 && !is4x4(catalog)) {
             return { ok: false, error: 'This booking is on rugged roads and needs a 4x4.' };
           }
           if (catalog.seats < request.minSeats) {
@@ -1373,7 +1397,7 @@ export const useGameStore = create<GameStore>()(
           if (request.preferredTransmission && catalog.transmission !== request.preferredTransmission) {
             return { ok: false, error: `Customer wants ${request.preferredTransmission === 'AT' ? 'an automatic' : 'a manual'}.` };
           }
-          return { ok: false, error: `Needs ${CATEGORY_LABEL[request.requiredCategory]} class or higher.` };
+          return { ok: false, error: `Needs ${CLASS_LABEL[request.requiredCategory]} class or higher.` };
         }
 
         // A relief mission pays nothing and costs fuel and logistics up front
@@ -2721,6 +2745,12 @@ export const useGameStore = create<GameStore>()(
         return patch ? 'applied' : 'skipped';
       },
 
+      ensureRefurbStock: () => {
+        const { refurbRefreshAtHour, totalHoursElapsed: now, hqCityId } = get();
+        if (refurbRefreshAtHour !== undefined && now < refurbRefreshAtHour) return;
+        set({ refurbListings: createRefurbStock(now, hqCityId), refurbRefreshAtHour: now + REFURB.refreshDays * 24 });
+      },
+
       cheatRefreshUsedLot: () => {
         const now = get().totalHoursElapsed;
         set({ usedListings: Array.from({ length: 9 }, () => createUsedListing(now, get().hqCityId)) });
@@ -2736,6 +2766,8 @@ export const useGameStore = create<GameStore>()(
           eventFrequency,
           marketEvents,
           usedListings,
+          refurbListings,
+          refurbRefreshAtHour,
           fleet,
           requests,
           loans,
@@ -2790,6 +2822,8 @@ export const useGameStore = create<GameStore>()(
             eventFrequency,
             marketEvents,
             usedListings,
+            refurbListings,
+            refurbRefreshAtHour,
             fleet,
             requests,
             loans,
@@ -2861,6 +2895,8 @@ export const useGameStore = create<GameStore>()(
               : 'normal',
             marketEvents: Array.isArray(parsed.marketEvents) ? parsed.marketEvents : [],
             usedListings: Array.isArray(parsed.usedListings) ? parsed.usedListings : [],
+            refurbListings: Array.isArray(parsed.refurbListings) ? parsed.refurbListings : [],
+            refurbRefreshAtHour: Array.isArray(parsed.refurbListings) ? parsed.refurbRefreshAtHour : undefined,
             fleet: parsed.fleet.map(migrateOverhaulFields),
             requests: Array.isArray(parsed.requests) ? migrateRequests(parsed.requests) : [],
             loans: Array.isArray(parsed.loans) ? parsed.loans : [],
@@ -3057,6 +3093,8 @@ export const useGameStore = create<GameStore>()(
         eventFrequency: state.eventFrequency,
         marketEvents: state.marketEvents,
         usedListings: state.usedListings,
+        refurbListings: state.refurbListings,
+        refurbRefreshAtHour: state.refurbRefreshAtHour,
         fleet: state.fleet,
         requests: state.requests,
         loans: state.loans,

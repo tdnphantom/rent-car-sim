@@ -24,6 +24,9 @@ const idPhase = (phase: string): string =>
 const RULES: Rule[] = [
   // ── Ledger ──
   [/^Cash purchase: (.+)$/, (m) => `Pembelian tunai: ${m[1]}`],
+  [/^Refurbished purchase: (.+) from (.+)$/, (m) => `Pembelian rekondisi: ${m[1]} dari Pusat Rekondisi Bersertifikat`],
+  [/^DP \((\d+)%\) refurbished · (.+?): (.+)$/, (m) => `DP (${m[1]}%) rekondisi · ${m[2]}: ${m[3]}`],
+  [/^Refurbished cars can be financed for at most (\d+) months\.$/, (m) => `Mobil rekondisi hanya bisa dikredit maksimal ${m[1]} bulan.`],
   [/^Used purchase: (.+) from (.+)$/, (m) => `Pembelian bekas: ${m[1]} dari ${m[2]}`],
   [/^DP \((\d+)%\) used · (.+?): (.+)$/, (m) => `DP (${m[1]}%) bekas · ${m[2]}: ${m[3]}`],
   [/^DP \((\d+)%\) · (.+?): (.+)$/, (m) => `DP (${m[1]}%) · ${m[2]}: ${m[3]}`],

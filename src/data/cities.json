@@ -8,7 +8,7 @@
       -6.2088,
       106.8456
     ],
-    "perkSummary": "+25% Luxury/SUV rates & high corporate demand",
+    "perkSummary": "+25% Premium/SUV rates & high corporate demand",
     "tradeoffSummary": "+15% maintenance & annual tax overhead",
     "payoutMultiplier": 1.25,
     "taxAndMaintenanceMultiplier": 1.15,
@@ -16,7 +16,7 @@
     "wearMultiplier": 1.05,
     "preferredCategories": [
       "suv",
-      "luxury"
+      "sedan"
     ],
     "vipOfferRateMultiplier": 1.25,
     "policeEnforcementDailyChance": 0.18,

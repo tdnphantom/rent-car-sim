@@ -1,5 +1,5 @@
-import { CATEGORY_RANK, getCatalogItem } from '../engine/simulation';
-import type { CarCategory, OwnedVehicle } from '../types/game';
+import { CLASS_RANK, getBookingClass, getCatalogItem } from '../engine/simulation';
+import type { BookingClass, OwnedVehicle } from '../types/game';
 
 /** What the player is looking at in the Garage list. Remembered between visits. */
 export type StatusFilter = 'all' | 'ready' | 'trip' | 'service' | 'lowfuel' | 'worn' | 'decision' | 'taxoverdue' | 'reserved';
@@ -10,7 +10,7 @@ export interface GaragePrefs {
   view: ViewMode;
   status: StatusFilter;
   /** null = every class */
-  category: CarCategory | null;
+  category: BookingClass | null;
   sort: SortKey;
   search: string;
 }
@@ -37,7 +37,7 @@ export function loadGaragePrefs(): GaragePrefs {
       status: (['all', 'ready', 'trip', 'service', 'lowfuel', 'worn', 'decision', 'taxoverdue', 'reserved'] as const).includes(p.status as StatusFilter)
         ? (p.status as StatusFilter)
         : 'all',
-      category: p.category && p.category in CATEGORY_RANK ? p.category : null,
+      category: p.category && p.category in CLASS_RANK ? p.category : (p.category as string) === 'luxury' ? 'premium' : null,
       sort: (['default', 'condition', 'fuel', 'class', 'plate'] as const).includes(p.sort as SortKey) ? (p.sort as SortKey) : 'default',
       search: typeof p.search === 'string' ? p.search.slice(0, 40) : '',
     };
@@ -128,7 +128,7 @@ export function applyGaragePrefs(fleet: OwnedVehicle[], prefs: GaragePrefs): Own
     const spec = getCatalogItem(v.catalogId);
     if (!spec) return false;
     if (!matchesStatus(v, prefs.status)) return false;
-    if (prefs.category && spec.category !== prefs.category) return false;
+    if (prefs.category && getBookingClass(spec) !== prefs.category) return false;
     if (q) {
       const hay = `${v.plateNumber} ${spec.brand} ${spec.model} ${spec.trim}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -142,7 +142,7 @@ export function applyGaragePrefs(fleet: OwnedVehicle[], prefs: GaragePrefs): Own
     case 'fuel':
       return [...out].sort((a, b) => a.fuelLevel - b.fuelLevel);
     case 'class':
-      return [...out].sort((a, b) => CATEGORY_RANK[specOf(b).category] - CATEGORY_RANK[specOf(a).category]);
+      return [...out].sort((a, b) => CLASS_RANK[getBookingClass(specOf(b))] - CLASS_RANK[getBookingClass(specOf(a))]);
     case 'plate':
       return [...out].sort((a, b) => a.plateNumber.localeCompare(b.plateNumber));
     default:

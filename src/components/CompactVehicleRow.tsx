@@ -10,6 +10,7 @@ import { MileageBadge } from './MileageBadge';
 import { getWearKm } from '../data/legalConfig';
 import { InreyenBadge } from './InreyenBadge';
 import { PowertrainBadge } from './PowertrainBadge';
+import { TierBadge } from './TierBadge';
 import { NoTranslate } from './NoTranslate';
 
 const bar = (value: number, goodAt: number, warnAt: number) =>
@@ -72,6 +73,7 @@ export const CompactVehicleRow: React.FC<CompactVehicleRowProps> = ({ vehicle, s
       </span>
       <LeaseBadge vehicleUid={vehicle.uid} />
       <PowertrainBadge spec={spec} />
+      <TierBadge spec={spec} />
       <span className="min-w-0 flex-1 basis-40 truncate text-sm font-semibold text-slate-100">
         <NoTranslate>
           {spec.brand} {spec.model}

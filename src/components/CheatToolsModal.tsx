@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import { Wand2 } from 'lucide-react';
 import carsData from '../data/cars.json';
-import { CATEGORY_LABEL, CATEGORY_ORDER, getRouteHubs } from '../engine/simulation';
+import { CLASS_LABEL, CLASS_ORDER, getRouteHubs } from '../engine/simulation';
 import { useGameStore } from '../store/useGameStore';
-import type { CarCategory, MarketEventKind, TransmissionType, VehicleCatalogItem } from '../types/game';
+import type { BookingClass, MarketEventKind, TransmissionType, VehicleCatalogItem } from '../types/game';
 import { ExtraCheats, MoneyCheats } from './CheatExtras';
 import { btn } from './cheatStyles';
 import { Section } from './CheatUi';
 import { ModalShell, inputClass } from './ModalShell';
 
 const CATALOG = carsData as VehicleCatalogItem[];
-const CATEGORIES: CarCategory[] = CATEGORY_ORDER;
+const CATEGORIES: BookingClass[] = CLASS_ORDER;
 const EVENT_KINDS: Array<{ kind: MarketEventKind; label: string }> = [
   { kind: 'fuel_price_hike', label: 'Fuel price hike' },
   { kind: 'fuel_price_cut', label: 'Fuel price cut' },
@@ -59,7 +59,7 @@ export const CheatToolsModal: React.FC<CheatToolsModalProps> = ({ open, onClose 
 
   const [cust, setCust] = useState({
     name: '',
-    category: 'mpv' as CarCategory,
+    category: 'mpv' as BookingClass,
     seats: '5',
     transmission: '' as TransmissionType | '',
     days: '3',
@@ -231,8 +231,8 @@ export const CheatToolsModal: React.FC<CheatToolsModalProps> = ({ open, onClose 
               <input className={inputClass} value={cust.name} onChange={(e) => setCust({ ...cust, name: e.target.value })} />
             </Field>
             <Field label="Category">
-              <select className={inputClass} value={cust.category} onChange={(e) => setCust({ ...cust, category: e.target.value as CarCategory })}>
-                {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
+              <select className={inputClass} value={cust.category} onChange={(e) => setCust({ ...cust, category: e.target.value as BookingClass })}>
+                {CATEGORIES.map((c) => <option key={c} value={c}>{CLASS_LABEL[c]}</option>)}
               </select>
             </Field>
             <Field label="Min seats">

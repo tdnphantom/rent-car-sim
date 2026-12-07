@@ -284,11 +284,11 @@ export const VipPanel: React.FC = () => {
               <strong className="block text-slate-100">{t(confirming.title)}</strong>
               {ownsFlagship ? (
                 <span className="mt-1 block">
-                  {t('None of your Luxury/Special cars for this job is free and ready (idle, in your colour, with condition and fuel of at least')}{' '}<NoTranslate>{VIP_MIN_CONDITION}%</NoTranslate>{t('). Because you own one, non-Luxury substitutes are prohibited. Missing the pickup costs')}{' '}<NoTranslate>−{VIP_FAILURE_REPUTATION}</NoTranslate>{' '}{t('reputation and can bring a lawsuit of about')}{' '}<Money value={estimateLawsuitSettlement(confirming.payout, legalLevel)} /> (<NoTranslate>{Math.round(getVipLawsuitChance(confirming.clientType, legalLevel, lawyerLevel) * 100)}%</NoTranslate>{' '}{t('chance')}).
+                  {t('None of your Premium/Special cars for this job is free and ready (idle, in your colour, with condition and fuel of at least')}{' '}<NoTranslate>{VIP_MIN_CONDITION}%</NoTranslate>{t('). Because you own one, non-Premium substitutes are prohibited. Missing the pickup costs')}{' '}<NoTranslate>−{VIP_FAILURE_REPUTATION}</NoTranslate>{' '}{t('reputation and can bring a lawsuit of about')}{' '}<Money value={estimateLawsuitSettlement(confirming.payout, legalLevel)} /> (<NoTranslate>{Math.round(getVipLawsuitChance(confirming.clientType, legalLevel, lawyerLevel) * 100)}%</NoTranslate>{' '}{t('chance')}).
                 </span>
               ) : (
                 <span className="mt-1 block">
-                  {t('You own no Luxury/Special car for this job. You may send a non-Luxury substitute (not an LCGC) to avoid a lawsuit, but you receive only a quarter of the pay,')}{' '}<Money value={Math.round(confirming.payout * VIP_SUBSTITUTE_PAYOUT_MULT)} className="font-semibold" />{t(', and lose')}{' '}<NoTranslate>{VIP_SUBSTITUTE_REPUTATION}</NoTranslate>{' '}{t('reputation. It needs at least')}{' '}<NoTranslate>{confirming.minSeats}</NoTranslate>{' '}{t('seats and your fleet colour. Sending nothing, or long roadside delays, still fails the job.')}
+                  {t('You own no Premium/Special car for this job. You may send a non-Premium substitute (not an LCGC) to avoid a lawsuit, but you receive only a quarter of the pay,')}{' '}<Money value={Math.round(confirming.payout * VIP_SUBSTITUTE_PAYOUT_MULT)} className="font-semibold" />{t(', and lose')}{' '}<NoTranslate>{VIP_SUBSTITUTE_REPUTATION}</NoTranslate>{' '}{t('reputation. It needs at least')}{' '}<NoTranslate>{confirming.minSeats}</NoTranslate>{' '}{t('seats and your fleet colour. Sending nothing, or long roadside delays, still fails the job.')}
                 </span>
               )}
             </>

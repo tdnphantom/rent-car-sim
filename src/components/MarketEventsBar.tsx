@@ -58,7 +58,7 @@ export const MarketEventsBar: React.FC = () => {
       icon: <Sparkles className="h-3.5 w-3.5" />,
       tone: 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-200',
       title: 'Viral CSR Boost',
-      hint: 'Your relief mission went viral: +40% customer demand and +20% rental rates, mostly SUV, MPV and luxury bookings.',
+      hint: 'Your relief mission went viral: +40% customer demand and +20% rental rates, mostly SUV, MPV and Premium bookings.',
       effects: ['+40% demand', '+20% rates'],
       left: <><NoTranslate>{viralBoostUntilDay - currentDay + 1}</NoTranslate> {t('d left')}</>,
     });

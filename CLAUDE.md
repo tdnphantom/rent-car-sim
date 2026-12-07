@@ -15,6 +15,7 @@
   - Denza → `Zedan`
   - Mazda → `Masdo`
   - Range Rover → `Rang River`
+  - Land Rover → `Long River`
   - Audi → `Haduwi`
   - Volkswagen → `Valakwegan`
   - Geely → `Gilaa`
@@ -35,6 +36,13 @@
   - DFSK → `D OKB`
   - Mini → `Huga`
   - Skoda → `Sodaqo`
+  - Porsche → `Pawse`
+  - GMC → `MCG`
+  - Lexus → `Laxias`
+  - Hyundai → `Huyandi`
+  - Jeep → `Jaip`
+  - Kia → `KOE`
+  - Genesis → `Genosei`
 
 
 - **Parody Bank Names:** 
@@ -51,7 +59,7 @@
 - **Simulation Separation:** Keep time progression, customer demand generation, loan amortization, fuel consumption, and condition wear as pure functions inside `src/engine/simulation.ts`.
 - **Currency & Units:** Format money in Indonesian Rupiah (`IDR`, e.g., `Rp 350.000`), distance in `km`, and fuel efficiency in `km/L`.
 - **Localization & Auto-Translate Safety:** Wrap new UI labels in `t('English text')` (do not edit `src/i18n/id.json` unless asked), and wrap IDR amounts, license plates, and parody brand/model names in `<NoTranslate>`.
-- **12x Fast-Forward Feature:** Refrain adding it into Tutorial at all cost, keep it as a hidden feature where players will found it by accident
+- **24x Fast-Forward Feature:** Refrain adding it into Tutorial at all cost, keep it as a hidden feature where players will found it by accident
 
 ## File Layout
 - `src/data/cars.json` — Static vehicle specifications (editable manually by user).
@@ -62,3 +70,7 @@
 
 ## Verification
 - Always verify TypeScript compilation with `npm run build` before finishing a task.
+
+
+## Tutorial and Translation
+- After verifying, always check for Tutorial and Translation. See if something need to be updated 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { LayoutGrid, List, Search } from 'lucide-react';
-import { CATEGORY_LABEL, CATEGORY_ORDER, getCatalogItem } from '../engine/simulation';
+import { CLASS_LABEL, CLASS_ORDER, getBookingClass, getCatalogItem } from '../engine/simulation';
 import { useT } from '../i18n/useT';
 import type { OwnedVehicle } from '../types/game';
 import {
@@ -37,7 +37,7 @@ export const GarageToolbar: React.FC<GarageToolbarProps> = ({ fleet, prefs, onCh
   const t = useT();
   const counts = countFleet(fleet);
   const set = (patch: Partial<GaragePrefs>) => onChange({ ...prefs, ...patch });
-  const ownedClasses = CATEGORY_ORDER.filter((c) => fleet.some((v) => getCatalogItem(v.catalogId)?.category === c));
+  const ownedClasses = CLASS_ORDER.filter((c) => fleet.some((v) => { const s = getCatalogItem(v.catalogId); return s && getBookingClass(s) === c; }));
   const filtered = prefs.status !== 'all' || prefs.category !== null || prefs.search.trim() !== '';
 
   const statusChip = (key: StatusFilter, label: string, count: number, tone: 'sky' | 'amber' | 'rose' = 'sky', hideWhenZero = false) => {
@@ -71,7 +71,7 @@ export const GarageToolbar: React.FC<GarageToolbarProps> = ({ fleet, prefs, onCh
           <div className="flex flex-wrap gap-1" role="group" aria-label={t('Class')}>
             {ownedClasses.map((c) => (
               <button key={c} onClick={() => set({ category: prefs.category === c ? null : c })} aria-pressed={prefs.category === c} className={chip(prefs.category === c)}>
-                {CATEGORY_LABEL[c]}
+                {t(CLASS_LABEL[c])}
               </button>
             ))}
           </div>

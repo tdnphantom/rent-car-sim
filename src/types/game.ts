@@ -1,14 +1,18 @@
 /**
- * Vehicle class, lowest to highest:
- *  lcgc    Low Cost Green Car: the government-programme budget cars (Ayla, Agya, Sigra, Calya...)
- *  city    City cars and small hatchbacks / compact sedans, including small EVs (Yaris, Brio RS...)
- *  mpv     Family people carriers
- *  suv     SUVs and crossovers
- *  4x4     Body-on-frame 4WD pickups and off-roaders (Hilux, Fortuner, Defender...)
- *  luxury  Premium European and Japanese models
- *  special Flagship sedans (7 Series...) and cars imported outside an official distributor (non-ATPM)
+ * Body style of a car.
+ *  lcgc       Low Cost Green Car (LCGC) programme models
+ *  city       City cars and hatchbacks, including small EVs
+ *  mpv        Family people carriers
+ *  suv        SUVs and crossovers
+ *  sedan      Sedans and (for now) sports coupes
+ *  commercial Pickups and passenger vans
  */
-export type CarCategory = 'lcgc' | 'city' | 'mpv' | 'suv' | '4x4' | 'luxury' | 'special';
+export type VehicleCategory = 'lcgc' | 'city' | 'mpv' | 'suv' | 'sedan' | 'commercial';
+/** Price and prestige tier, on top of the body style ('standard' when omitted) */
+export type VehicleSubCategory = 'standard' | 'premium' | 'special';
+export type DriveType = 'fwd' | 'rwd' | 'awd' | '4x4';
+/** What a booking asks for, and what a car counts as when matching it (see getBookingClass) */
+export type BookingClass = 'lcgc' | 'city' | 'mpv' | 'suv' | '4x4' | 'premium' | 'special';
 export type TransmissionType = 'MT' | 'AT';
 /** RON92 = Pertamax, RON95 = Pertamax Green 95, RON98 = Pertamax Turbo, Diesel = Dexlite, Electric = battery EV charged at SPKLU */
 export type FuelType = 'RON92' | 'RON95' | 'RON98' | 'Diesel' | 'Electric';
@@ -73,7 +77,12 @@ export interface VehicleCatalogItem {
   model: string;
   trim: string;
   year: number;
-  category: CarCategory;
+  category: VehicleCategory;
+  subCategory?: VehicleSubCategory;
+  /** Driven wheels ('fwd' when omitted). Only '4x4' counts as an off-road car in the rules */
+  driveType?: DriveType;
+  /** An older generation: never sold new, only turns up in the used market */
+  usedOnly?: boolean;
   seats: number;
   transmission: TransmissionType;
   fuelType: FuelType;
@@ -83,7 +92,7 @@ export interface VehicleCatalogItem {
   isPlugIn?: boolean;
   /** Imported outside an official distributor (non-ATPM) */
   isNonAtpm?: boolean;
-  /** A sports coupe or roadster that Petrolhead Charters accept from the Special class */
+  /** A sports coupe or roadster that Petrolhead Charters accept from the Special tier */
   isPerformanceCoupe?: boolean;
   /** Purchase price in IDR */
   buyPrice: number;
@@ -314,6 +323,8 @@ export interface OwnedVehicle {
   /* --- Ownership history (optional so older saves still load) --- */
   /** Bought from a used car dealer */
   isUsed?: boolean;
+  /** Bought from the Certified Refurbished tab */
+  isRefurbished?: boolean;
   /** Model year of this unit (used cars are older than the catalog year) */
   modelYear?: number;
   /** totalHoursElapsed when the player bought it; the car ages from here */
@@ -347,6 +358,10 @@ export interface UsedCarListing {
   sellerName: string;
   listedAtHour: number;
   expiresAtHour: number;
+  /** Certified Refurbished stock: one full overhaul already used, loans capped */
+  isRefurbished?: boolean;
+  /** Refurbished only: days until the unit's annual tax (PKB) next falls due */
+  pkbDaysRemaining?: number;
 }
 
 /** Incoming customer rental offer */
@@ -367,7 +382,7 @@ export interface RentalRequest {
   requiresManual?: boolean;
   id: string;
   customerName: string;
-  requiredCategory: CarCategory;
+  requiredCategory: BookingClass;
   minSeats: number;
   preferredTransmission?: TransmissionType;
   durationDays: number;
@@ -665,7 +680,7 @@ export interface CityConfig {
   /** Chance per day that police stop a rented car whose vehicle tax is overdue (bigger cities enforce more) */
   policeEnforcementDailyChance: number;
   /** Classes the city is known for. Old data may still say 'economy' (LCGC and city cars). */
-  preferredCategories: CarCategory[];
+  preferredCategories: (VehicleCategory | 'economy')[];
   /** Rural or mountainous cities have rough roads where a 4x4 earns a terrain bonus */
   terrainType: 'urban' | 'rural_highland';
 }
@@ -696,6 +711,9 @@ export interface GameState {
   marketEvents: MarketEvent[];
   /** Cars currently for sale at used car dealers */
   usedListings: UsedCarListing[];
+  /** Certified Refurbished stock, replaced as a whole every few days */
+  refurbListings?: UsedCarListing[];
+  refurbRefreshAtHour?: number;
   fleet: OwnedVehicle[];
   requests: RentalRequest[];
   loans: VehicleLoan[];

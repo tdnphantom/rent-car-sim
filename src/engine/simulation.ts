@@ -30,6 +30,9 @@ import {
   RON92_PRICE_MULT,
   SCAM_BASE_CHANCE,
   SCAM_CATEGORY_MULT,
+  REFURB,
+  OLDER_GEN_YEARS,
+  OLDER_GEN_RATE_CUT,
   SCAM_MIN_HOURS,
   SCAM_RECOVERY_HOURS,
   SCAM_TOTAL_LOSS_PAYOUT_SHARE,
@@ -108,7 +111,9 @@ import type {
   DepositoPosition,
   ReksadanaFundType,
   ReksadanaHolding,
-  CarCategory,
+  BookingClass,
+  VehicleCategory,
+  VehicleSubCategory,
   EventFrequency,
   FuelGradePolicy,
   FuelType,
@@ -157,6 +162,8 @@ export const getCatalogItem = (catalogId: string): VehicleCatalogItem | undefine
 
 /** Full static catalog, loaded from src/data/cars.json */
 export const VEHICLE_CATALOG: VehicleCatalogItem[] = carsData as VehicleCatalogItem[];
+/** What the factory still sells: the New Cars tab, starter cars and booking rates come from these */
+export const NEW_CAR_CATALOG: VehicleCatalogItem[] = VEHICLE_CATALOG.filter((c) => !c.usedOnly);
 
 export const HOURS_PER_DAY = 24;
 /** Loan installments fall due every 30 in-game days */
@@ -383,6 +390,22 @@ export const isElectric = (spec: VehicleCatalogItem): boolean => spec.fuelType =
 export const getEnergyUnit = (spec: VehicleCatalogItem): 'L' | 'kWh' =>
   isElectric(spec) ? 'kWh' : 'L';
 
+export const getTier = (spec: VehicleCatalogItem): VehicleSubCategory => spec.subCategory ?? 'standard';
+
+export const is4x4 = (spec: VehicleCatalogItem | undefined): boolean => spec?.driveType === '4x4';
+
+/**
+ * The class a car counts as for bookings: its tier if it has one, then 4x4, then its body style.
+ * Vans book as MPVs, pickups as SUVs and standard sedans as city cars.
+ */
+export const getBookingClass = (spec: VehicleCatalogItem): BookingClass => {
+  const tier = getTier(spec);
+  if (tier !== 'standard') return tier;
+  if (is4x4(spec)) return '4x4';
+  if (spec.category === 'commercial') return spec.seats >= 8 ? 'mpv' : 'suv';
+  return spec.category === 'sedan' ? 'city' : spec.category;
+};
+
 /**
  * Tank (or battery) capacity from cars.json. Entries added by hand without the field
  * fall back to a typical size for the category.
@@ -390,7 +413,8 @@ export const getEnergyUnit = (spec: VehicleCatalogItem): 'L' | 'kWh' =>
 export const getTankCapacity = (spec: VehicleCatalogItem): number => {
   if (spec.fuelTankCapacityLiters && spec.fuelTankCapacityLiters > 0) return spec.fuelTankCapacityLiters;
   if (isElectric(spec)) return 60;
-  return spec.category === 'lcgc' || spec.category === 'city' ? 38 : spec.category === 'suv' ? 60 : spec.category === '4x4' ? 75 : 50;
+  const cls = getBookingClass(spec);
+  return cls === 'lcgc' || cls === 'city' ? 38 : is4x4(spec) ? 75 : spec.category === 'suv' ? 60 : 50;
 };
 
 /** Jabodetabek route hubs for dispatch generation (src/data/hubs.json) */
@@ -435,7 +459,7 @@ export const BIG_ENGINE_TAX_MULT = 1.3;
 /** 4x4s at or above this price are the 3.0 L+ imports (Land Cruiser 300, Defender, G-Class...) */
 export const BIG_ENGINE_PRICE_IDR = 1_500_000_000;
 export const getVehicleTaxClassMultiplier = (spec: VehicleCatalogItem): number =>
-  spec.category !== '4x4' ? 1 : spec.buyPrice >= BIG_ENGINE_PRICE_IDR ? BIG_ENGINE_TAX_MULT : FOUR_BY_FOUR_TAX_MULT;
+  !is4x4(spec) ? 1 : spec.buyPrice >= BIG_ENGINE_PRICE_IDR ? BIG_ENGINE_TAX_MULT : FOUR_BY_FOUR_TAX_MULT;
 
 /**
  * Annual vehicle tax (PKB) for one car: 1.5% of the price, scaled by the HQ city, then by the legal entity
@@ -604,9 +628,11 @@ const hubsOf = (cityId: string | null | undefined): RouteHub[] => {
   return list.length >= 2 ? list : ALL_HUBS.filter((h) => (h.cityId ?? 'jakarta') === 'jakarta');
 };
 
-/** Classes a city is known for ('economy' in the data means LCGC and city cars) */
-const preferredClasses = (city: CityConfig): CarCategory[] =>
-  city.preferredCategories.flatMap((c) => ((c as string) === 'economy' ? (['lcgc', 'city'] as CarCategory[]) : [c as CarCategory]));
+/** Booking classes a city is known for: 'economy' means LCGC and city cars, 'sedan' means corporate (premium) demand */
+const preferredClasses = (city: CityConfig): BookingClass[] =>
+  city.preferredCategories.flatMap((c): BookingClass[] =>
+    c === 'economy' ? ['lcgc', 'city'] : c === 'sedan' ? ['premium'] : c === 'commercial' ? ['mpv'] : [c]
+  );
 
 const randomBetween = (min: number, max: number): number =>
   Math.floor(Math.random() * (max - min + 1)) + min;
@@ -654,8 +680,8 @@ export const CENTRAL_RATE_STEPS = [-0.005, -0.0025, 0.0025, 0.005] as const;
 const roundRate = (r: number): number => Math.round(r * 10_000) / 10_000;
 
 /** A bank's lending rate for vehicle financing (used cars pay a premium) */
-export const getBankRate = (bank: BankConfig, centralRate: number, usedCar = false, discount = 0): number =>
-  roundRate(centralRate + bank.rateSpread + (usedCar ? USED_FINANCING_PREMIUM : 0) - discount);
+export const getBankRate = (bank: BankConfig, centralRate: number, kind: boolean | 'refurbished' = false, discount = 0): number =>
+  roundRate(centralRate + bank.rateSpread + (kind === 'refurbished' ? REFURB.aprSurcharge : kind ? USED_FINANCING_PREMIUM : 0) - discount);
 
 /** Rate on a working-capital loan */
 export const getWorkingCapitalRate = (bank: BankConfig, centralRate: number, discount = 0): number =>
@@ -766,20 +792,20 @@ export const calculateMonthlyInstallment = (
 };
 
 /** How often customers ask for each class when they aren't steered by the player's fleet */
-const CATEGORY_DEMAND_WEIGHT: Record<CarCategory, number> = {
+const CATEGORY_DEMAND_WEIGHT: Record<BookingClass, number> = {
   lcgc: 26,
   city: 22,
   mpv: 26,
   suv: 12,
   '4x4': 5,
-  luxury: 8,
+  premium: 8,
   special: 4,
 };
 
-const pickDemandedCategory = (city?: CityConfig): CarCategory => {
+const pickDemandedCategory = (city?: CityConfig): BookingClass => {
   const preferred = city ? preferredClasses(city) : [];
   const weights = Object.entries(CATEGORY_DEMAND_WEIGHT).map(
-    ([cat, w]) => [cat as CarCategory, w * (preferred.includes(cat as CarCategory) ? 1.6 : 1)] as const
+    ([cat, w]) => [cat as BookingClass, w * (preferred.includes(cat as BookingClass) ? 1.6 : 1)] as const
   );
   const total = weights.reduce((a, [, w]) => a + w, 0);
   let roll = Math.random() * total;
@@ -807,9 +833,9 @@ export const FOUR_BY_FOUR_BOOKING_PREMIUM = 1.12;
 /** Non-premium bookings this long are company business trips */
 const CORPORATE_MIN_DAYS = 4;
 
-/** Luxury, special and long bookings come from companies; everything else from individuals */
-const generateCustomerName = (category: CarCategory, durationDays: number): string =>
-  category === 'luxury' || category === 'special' || durationDays >= CORPORATE_MIN_DAYS
+/** Premium, special and long bookings come from companies; everything else from individuals */
+const generateCustomerName = (category: BookingClass, durationDays: number): string =>
+  category === 'premium' || category === 'special' || durationDays >= CORPORATE_MIN_DAYS
     ? generateCompanyCustomerName()
     : generateIndividualCustomerName();
 
@@ -821,7 +847,7 @@ export const createRentalRequest = (
   viralBias = false,
   pendingRequests: RentalRequest[] = [],
   /** Set to build a Special Charter in this class instead of an ordinary booking */
-  charterCategory?: CarCategory,
+  charterCategory?: BookingClass,
   charterTheme?: CharterTheme
 ): RentalRequest => {
   const city = getCity(cityId);
@@ -831,10 +857,11 @@ export const createRentalRequest = (
   const ruralHighlandWanted = charterCategory ? false : city?.terrainType === 'rural_highland' ? Math.random() < RURAL_HIGHLAND_SHARE : null;
   const flatHubs = allHubs.filter((h) => !h.steep);
   const hubs = ruralHighlandWanted === false && flatHubs.length >= 2 ? flatHubs : allHubs;
-  const catalog = carsData as VehicleCatalogItem[];
+  const catalog = NEW_CAR_CATALOG;
   const ownedCategories = fleet
-    .map((v) => getCatalogItem(v.catalogId)?.category)
-    .filter((c): c is CarCategory => Boolean(c));
+    .map((v) => getCatalogItem(v.catalogId))
+    .filter((c): c is VehicleCatalogItem => Boolean(c))
+    .map(getBookingClass);
 
   const origin = pickRandom(hubs);
   let destination = pickRandom(hubs);
@@ -854,18 +881,18 @@ export const createRentalRequest = (
   const wants4x4 =
     isHighlandRoute && (touchesSteepHub || (city?.terrainType === 'rural_highland' && Math.random() < RURAL_REQUIRES_4X4_SHARE));
   // ...but a company with no 4x4 only sees the occasional teaser (one at a time), so nobody is locked out early
-  const owns4x4 = ownedCategories.includes('4x4');
+  const owns4x4 = fleet.some((v) => is4x4(getCatalogItem(v.catalogId)));
   const pending4x4 = pendingRequests.filter((r) => r.requires4x4).length;
   const requires4x4 = wants4x4 && (owns4x4 || (pending4x4 === 0 && Math.random() < TEASER_4X4_CHANCE));
 
-  let chosenCategory: CarCategory;
+  let chosenCategory: BookingClass;
   if (charterCategory) {
     chosenCategory = charterCategory;
   } else if (requires4x4) {
     chosenCategory = '4x4';
   } else if (isHighlandRoute) {
     // Never a city car or LCGC on rough roads: family people carriers and SUVs
-    const allowed: CarCategory[] = ['mpv', 'suv'];
+    const allowed: BookingClass[] = ['mpv', 'suv'];
     const owned = ownedCategories.filter((c) => allowed.includes(c));
     chosenCategory = owned.length > 0 && Math.random() < 0.7 ? pickRandom(owned) : pickRandom(allowed);
   } else {
@@ -873,7 +900,7 @@ export const createRentalRequest = (
     const useOwnedBias = ownedCategories.length > 0 && Math.random() < 0.7;
     chosenCategory =
       viralBias && Math.random() < VIRAL_CATEGORY_BIAS
-        ? pickRandom<CarCategory>(['suv', 'luxury', 'mpv'])
+        ? pickRandom<BookingClass>(['suv', 'premium', 'mpv'])
         : useOwnedBias
           ? pickRandom(ownedCategories)
           : pickDemandedCategory(city);
@@ -881,7 +908,7 @@ export const createRentalRequest = (
 
   const charterMin = charterCategory ? getCharterMinListPrice(charterCategory, charterTheme?.iceOnly) : 0;
   const matchingModels = catalog.filter((c) =>
-    charterCategory ? isCharterModel(c, charterCategory, charterTheme) : c.category === chosenCategory
+    charterCategory ? isCharterModel(c, charterCategory, charterTheme) : getBookingClass(c) === chosenCategory
   );
   const referenceCar = pickRandom(matchingModels.length > 0 ? matchingModels : catalog);
 
@@ -935,7 +962,7 @@ export const createSpecialCharterRequest = (
   const theme = pickCharterTheme(now, force);
   // Only classes that actually have a model meeting the theme
   const possible = (theme?.categories ?? (theme?.iceOnly ? PETROLHEAD_CATEGORIES : CHARTER_CATEGORIES)).filter((category) =>
-    (carsData as VehicleCatalogItem[]).some((c) => isCharterModel(c, category, theme))
+    NEW_CAR_CATALOG.some((c) => isCharterModel(c, category, theme))
   );
   const owned = possible.filter((category) =>
     fleet.some((v) => {
@@ -1015,7 +1042,7 @@ export const getRouteHubs = (cityId?: string | null): Array<{ name: string; coor
 
 export interface CustomRequestSpec {
   customerName?: string;
-  category: CarCategory;
+  category: BookingClass;
   minSeats: number;
   preferredTransmission?: TransmissionType;
   durationDays: number;
@@ -1117,13 +1144,13 @@ export const hasFuelPolicy = (spec: VehicleCatalogItem | undefined): boolean =>
   Boolean(spec && spec.fuelType !== 'Electric' && spec.fuelType !== 'Diesel');
 
 export const isHighCompression = (spec: VehicleCatalogItem): boolean =>
-  spec.category === 'suv' || spec.category === 'luxury' || spec.category === '4x4' || spec.buyPrice >= HIGH_COMPRESSION_MIN_PRICE_IDR;
+  spec.category === 'suv' || is4x4(spec) || getTier(spec) !== 'standard' || getBookingClass(spec) === 'suv' || spec.buyPrice >= HIGH_COMPRESSION_MIN_PRICE_IDR;
 
 export const getFuelPolicy = (vehicle: OwnedVehicle, spec: VehicleCatalogItem | undefined = getCatalogItem(vehicle.catalogId)): FuelGradePolicy | null => {
   if (!spec || !hasFuelPolicy(spec)) return null;
   if (vehicle.fuelGrade === 'ron90' || vehicle.fuelGrade === 'ron92') return vehicle.fuelGrade;
   // A car already carrying subsidised petrol (RON 90) stays on it
-  if (getSubsidizedShare(vehicle) > 0 || spec.category === 'lcgc' || spec.category === 'city') return 'ron90';
+  if (getSubsidizedShare(vehicle) > 0 || getBookingClass(spec) === 'lcgc' || getBookingClass(spec) === 'city') return 'ron90';
   return isHighCompression(spec) ? 'ron92' : 'ron90';
 };
 
@@ -1158,11 +1185,12 @@ export const isFloodActive = (events: MarketEvent[] = [], hqCityId: string | nul
   getLocalEvents(events, hqCityId).some((e) => e.kind === 'flooding');
 
 /** High ground clearance: unbothered by floods, and in demand during them */
-export const isFloodImmune = (spec: VehicleCatalogItem | undefined): boolean => spec?.category === 'suv' || spec?.category === '4x4';
+export const isFloodImmune = (spec: VehicleCatalogItem | undefined): boolean =>
+  Boolean(spec && (spec.category === 'suv' || is4x4(spec) || getBookingClass(spec) === 'suv'));
 
 /** Low cars with a combustion engine that can suck in water */
 export const isFloodVulnerable = (spec: VehicleCatalogItem | undefined): boolean =>
-  Boolean(spec && (spec.category === 'lcgc' || spec.category === 'city') && spec.fuelType !== 'Electric');
+  Boolean(spec && (getBookingClass(spec) === 'lcgc' || getBookingClass(spec) === 'city') && spec.fuelType !== 'Electric');
 
 export const getFloodPayoutMult = (spec: VehicleCatalogItem | undefined, flooded: boolean | undefined): number =>
   flooded && isFloodImmune(spec) ? FLOOD_PAYOUT_MULT : 1;
@@ -1185,7 +1213,7 @@ export const getCollisionChancePerKm = (startCondition: number, rushHour: boolea
 export const getScamChance = (spec: VehicleCatalogItem, rental: ActiveRental): number =>
   rental.totalHours < SCAM_MIN_HOURS || rental.isCharityMission || rental.vip || rental.isSpecialCharter
     ? 0
-    : SCAM_BASE_CHANCE * (SCAM_CATEGORY_MULT[spec.category] ?? 1);
+    : SCAM_BASE_CHANCE * (SCAM_CATEGORY_MULT[getBookingClass(spec)] ?? 1);
 
 /** How a pawned car will come back, decided when it goes missing */
 export const rollRepo = (tracked: boolean, hasLawyer: boolean): { hours: number; hold: NonNullable<OwnedVehicle['repoHold']> } =>
@@ -1608,9 +1636,12 @@ const finishOverhaul = (vehicle: OwnedVehicle): OwnedVehicle =>
         usedPayoutCut: vehicle.usedPayoutCut === undefined ? undefined : vehicle.usedPayoutCut / 2,
       };
 
-/** A used car can be restored once a full overhaul has put its mechanicals right */
+/**
+ * A used car can be restored once a full overhaul has put its mechanicals right. On a refurbished unit the
+ * factory's overhaul doesn't count: it needs one of your own.
+ */
 export const canRestore = (vehicle: OwnedVehicle): boolean =>
-  vehicle.status === 'idle' && Boolean(vehicle.isUsed) && (vehicle.overhaulCount ?? 0) > 0;
+  vehicle.status === 'idle' && Boolean(vehicle.isUsed) && (vehicle.overhaulCount ?? 0) > (vehicle.isRefurbished ? 1 : 0);
 
 /** The car as it leaves the restoration shop. Age and odometer stay, so its resale value does not jump. */
 const finishRestoration = (vehicle: OwnedVehicle): OwnedVehicle => ({
@@ -2183,9 +2214,18 @@ export const getUsedIncidentMultiplier = (vehicle: OwnedVehicle): number =>
 export const applySubsidizedPayoutCut = (payout: number, vehicle: OwnedVehicle): number =>
   isOnSubsidizedFuel(vehicle) ? Math.round((payout * (1 - getSubsidizedIncomeCut(vehicle))) / 5000) * 5000 : payout;
 
-/** Applies a unit's used-car cut to a customer's offered payout */
+export const isOlderGeneration = (spec: VehicleCatalogItem | undefined): boolean =>
+  Boolean(spec && spec.year >= OLDER_GEN_YEARS.from && spec.year <= OLDER_GEN_YEARS.to);
+
+/** Rate multiplier for refurbished units and older-generation models (1 for everything else) */
+export const getGenerationRateMult = (spec: VehicleCatalogItem | undefined, isRefurbished?: boolean): number =>
+  isRefurbished || isOlderGeneration(spec) ? 1 - OLDER_GEN_RATE_CUT : 1;
+
+/** Applies a unit's used-car and older-generation cuts to a customer's offered payout */
 export const applyUsedPayoutCut = (offeredPayout: number, vehicle: OwnedVehicle): number =>
-  Math.round((offeredPayout * (1 - (vehicle.usedPayoutCut ?? 0))) / 5000) * 5000;
+  Math.round(
+    (offeredPayout * (1 - (vehicle.usedPayoutCut ?? 0)) * getGenerationRateMult(getCatalogItem(vehicle.catalogId), vehicle.isRefurbished)) / 5000
+  ) * 5000;
 
 /**
  * Generates a second-hand listing. Price = dealer value in perfect condition
@@ -2206,7 +2246,8 @@ export const createUsedListing = (now: number, hqCityId: string | null = null): 
   }
 
   const gameYear = getGameDate(now).getUTCFullYear();
-  const ageYears = randomBetween(1, 7);
+  // An older generation is as old as its model year says; anything else is 1-7 years old
+  const ageYears = spec.usedOnly ? Math.min(10, Math.max(1, gameYear - spec.year)) : randomBetween(1, 7);
   const odometerKm = Math.round((ageYears * randomBetween(10_000, 25_000) + randomBetween(0, 8_000)) / 100) * 100;
   // Usually below 80%; about 1 in 5 is a well-kept unit
   const condition = Math.random() < 0.8 ? randomBetween(40, 79) : randomBetween(80, 90);
@@ -2222,7 +2263,7 @@ export const createUsedListing = (now: number, hqCityId: string | null = null): 
   return {
     id: `used-${Math.round(now * 60)}-${Math.random().toString(36).slice(2, 7)}`,
     catalogId: spec.id,
-    modelYear: Math.min(spec.year, gameYear) - ageYears,
+    modelYear: spec.usedOnly ? spec.year : Math.min(spec.year, gameYear) - ageYears,
     ageYears,
     odometerKm,
     condition,
@@ -2236,6 +2277,48 @@ export const createUsedListing = (now: number, hqCityId: string | null = null): 
     listedAtHour: now,
     expiresAtHour: roundToMinute(now + randomBetween(2, 6) * HOURS_PER_DAY),
   };
+};
+
+const pickByPrice = (pool: VehicleCatalogItem[]): VehicleCatalogItem => {
+  const weights = pool.map((c) => 1 / Math.sqrt(c.buyPrice / 100_000_000));
+  let roll = Math.random() * weights.reduce((a, b) => a + b, 0);
+  return pool.find((_, i) => (roll -= weights[i]) <= 0) ?? pool[pool.length - 1];
+};
+
+/** A fresh batch of Certified Refurbished units: mostly 2018-2022 models, now and then a recent fleet return */
+export const createRefurbStock = (now: number, hqCityId: string | null = null): UsedCarListing[] => {
+  const older = VEHICLE_CATALOG.filter(isOlderGeneration);
+  const current = NEW_CAR_CATALOG.filter((c) => !isOlderGeneration(c));
+  const gameYear = getGameDate(now).getUTCFullYear();
+  const taken = new Set<string>();
+  const home = getCity(hqCityId);
+  return Array.from({ length: randomBetween(REFURB.stock.min, REFURB.stock.max) }, (_, i) => {
+    const fleetReturn = Math.random() < REFURB.fleetReturnShare;
+    const spec = pickByPrice((fleetReturn ? current : older).filter((c) => !taken.has(c.id)));
+    taken.add(spec.id);
+    const ageYears = fleetReturn ? randomBetween(1, 2) : Math.min(10, Math.max(1, gameYear - spec.year));
+    const share = REFURB.priceShare.min + Math.random() * (REFURB.priceShare.max - REFURB.priceShare.min);
+    const plateCity = home && Math.random() < 0.55 ? home : pickRandom(CITIES.filter((c) => c.id !== home?.id) as CityConfig[]);
+    return {
+      id: `refurb-${Math.round(now * 60)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+      catalogId: spec.id,
+      modelYear: fleetReturn ? gameYear - ageYears : spec.year,
+      ageYears,
+      odometerKm: Math.round(randomBetween(REFURB.odometerKm.min, REFURB.odometerKm.max) / 100) * 100,
+      condition: randomBetween(REFURB.condition.min, REFURB.condition.max),
+      fuelLevel: randomBetween(40, 70),
+      plateNumber: generatePlateNumber(plateCity.platePrefix),
+      registeredCityId: plateCity.id,
+      paintColor: randomPaintColorId(),
+      price: Math.round((spec.buyPrice * share) / 500_000) * 500_000,
+      payoutCut: 0,
+      sellerName: 'Certified Refurbished Centre',
+      listedAtHour: now,
+      expiresAtHour: now + REFURB.refreshDays * HOURS_PER_DAY,
+      isRefurbished: true,
+      pkbDaysRemaining: randomBetween(REFURB.pkbDays.min, REFURB.pkbDays.max),
+    };
+  });
 };
 
 /** Removes sold/expired listings and lists new cars (~3 per day, faster when the lot is thin) */
@@ -2683,46 +2766,57 @@ export const resolveTripEvent = (
 /* Class upgrades and auto-dispatch                                    */
 /* ------------------------------------------------------------------ */
 
-/** LCGC < City < MPV < SUV < Luxury < Special. A higher class may serve a lower-class booking. */
-export const CATEGORY_ORDER: CarCategory[] = ['lcgc', 'city', 'mpv', 'suv', '4x4', 'luxury', 'special'];
+/** LCGC < City < MPV < SUV < 4x4 < Premium < Special. A higher class may serve a lower-class booking. */
+export const CLASS_ORDER: BookingClass[] = ['lcgc', 'city', 'mpv', 'suv', '4x4', 'premium', 'special'];
 
-export const CATEGORY_RANK: Record<CarCategory, number> = {
+export const CLASS_RANK: Record<BookingClass, number> = {
   lcgc: 1,
   city: 2,
   mpv: 3,
   suv: 4,
   '4x4': 5,
-  luxury: 6,
+  premium: 6,
   special: 7,
 };
 
-export const CATEGORY_LABEL: Record<CarCategory, string> = {
+export const CLASS_LABEL: Record<BookingClass, string> = {
   lcgc: 'LCGC',
   city: 'City Car',
   mpv: 'MPV',
   suv: 'SUV',
   '4x4': '4x4',
-  luxury: 'Luxury',
+  premium: 'Premium',
   special: 'Special',
 };
 
-/** One-line explanation of each class for the dealership */
-export const CATEGORY_DESCRIPTION: Record<CarCategory, string> = {
-  lcgc: 'Low Cost Green Cars: the cheap, fuel-sipping government-programme models (Ayla, Agya, Sigra, Calya...).',
-  city: 'City cars, hatchbacks and compact sedans, plus small EVs (Yaris, Brio RS, Swift...).',
-  mpv: 'Family people carriers with three rows and room for luggage.',
-  suv: 'SUVs and crossovers for family trips and city-to-city runs.',
-  '4x4': 'Body-on-frame 4WD pickups and off-roaders (Hilux, Fortuner, Defender...). Rare bookings that pay well, and the only class that can reach remote disaster sites.',
-  luxury: 'Premium European and Japanese models for business and wedding customers.',
-  special: 'Flagship 7 Series-level sedans and imported, non-ATPM exotics. Rare and very expensive.',
+/** Body styles, as the Dealership tabs list them */
+export const BODY_ORDER: VehicleCategory[] = ['lcgc', 'city', 'mpv', 'suv', 'sedan', 'commercial'];
+
+export const BODY_LABEL: Record<VehicleCategory, string> = {
+  lcgc: 'LCGC',
+  city: 'City Car',
+  mpv: 'MPV',
+  suv: 'SUV',
+  sedan: 'Sedan',
+  commercial: 'Commercial',
 };
 
-/** Saves from before the class revamp used 'economy' (which became LCGC) */
-export const normalizeCategory = (category: string): CarCategory =>
-  (category === 'economy' ? 'lcgc' : CATEGORY_ORDER.includes(category as CarCategory) ? category : 'lcgc') as CarCategory;
+/** One-line explanation of each body style for the dealership */
+export const BODY_DESCRIPTION: Record<VehicleCategory, string> = {
+  lcgc: 'Low Cost Green Cars: the cheap, fuel-sipping government-programme models (Ayla, Agya, Sigra, Calya...).',
+  city: 'City cars and hatchbacks, including small EVs (Yaris, Brio RS, Swift...).',
+  mpv: 'Family people carriers with three rows and room for luggage.',
+  suv: 'SUVs and crossovers for family trips and city-to-city runs. High enough to shrug off floods.',
+  sedan: 'Sedans and sports coupes. Most are Premium or Special.',
+  commercial: 'Pickups and passenger vans. Vans take MPV bookings, pickups take SUV bookings.',
+};
+
+/** Saves from before the class revamps used 'economy' (now LCGC) and 'luxury' (now Premium) */
+export const normalizeBookingClass = (value: string): BookingClass =>
+  value === 'luxury' ? 'premium' : CLASS_ORDER.includes(value as BookingClass) ? (value as BookingClass) : 'lcgc';
 
 export const isClassUpgrade = (spec: VehicleCatalogItem, request: RentalRequest): boolean =>
-  !request.isCharityMission && CATEGORY_RANK[spec.category] > CATEGORY_RANK[request.requiredCategory];
+  !request.isCharityMission && CLASS_RANK[getBookingClass(spec)] > CLASS_RANK[request.requiredCategory];
 
 /** Hard limits for sending a car out by hand (and Level 1 auto-dispatch) */
 export const MIN_DISPATCH_CONDITION = 25;
@@ -2742,7 +2836,7 @@ export const CHARTER_BREACH_REPUTATION = 4;
 export const CHARTER_BREACH_PENALTY_MULT = 1.5;
 /** A unit qualifies from this share of the dearest list price in the booked class */
 export const CHARTER_PRICE_SHARE = 0.6;
-export const CHARTER_CATEGORIES: CarCategory[] = ['city', 'mpv', 'suv', '4x4', 'luxury'];
+export const CHARTER_CATEGORIES: BookingClass[] = ['city', 'mpv', 'suv', '4x4', 'premium'];
 const CHARTER_MAX_OPEN = 2;
 const CHARTER_SPAWN_PER_HOUR = 0.04;
 
@@ -2750,8 +2844,9 @@ const CHARTER_SPAWN_PER_HOUR = 0.04;
  * Upper-trim threshold of a class, so entry-level trims don't qualify. A Petrolhead Charter in the Special
  * class takes any performance coupe, so there it starts at the cheapest one.
  */
-export const getCharterMinListPrice = (category: CarCategory, iceOnly = false): number => {
-  const inClass = (carsData as VehicleCatalogItem[]).filter((c) => c.category === category);
+export const getCharterMinListPrice = (category: BookingClass, iceOnly = false): number => {
+  // Premium 4x4s book as Premium but are left out of its price bar, or the flagship off-roaders would set it
+  const inClass = NEW_CAR_CATALOG.filter((c) => getBookingClass(c) === category && (category === '4x4' || !is4x4(c)));
   const coupes = iceOnly && category === 'special' ? inClass.filter((c) => c.isPerformanceCoupe) : [];
   const threshold = coupes.length > 0 ? Math.min(...coupes.map((c) => c.buyPrice)) : Math.max(0, ...inClass.map((c) => c.buyPrice)) * CHARTER_PRICE_SHARE;
   return Math.floor(threshold / 1_000_000) * 1_000_000;
@@ -2759,7 +2854,7 @@ export const getCharterMinListPrice = (category: CarCategory, iceOnly = false): 
 
 /** Enthusiast rules on the model itself: pure ICE, only coupes from the Special class, a gearstick if asked */
 export const meetsPetrolheadRules = (spec: VehicleCatalogItem, request: { requiresIceOnly?: boolean; requiresManual?: boolean }): boolean =>
-  (!request.requiresIceOnly || (getPowertrainType(spec) === 'ice' && (spec.category !== 'special' || Boolean(spec.isPerformanceCoupe)))) &&
+  (!request.requiresIceOnly || (getPowertrainType(spec) === 'ice' && (getTier(spec) !== 'special' || Boolean(spec.isPerformanceCoupe)))) &&
   (!request.requiresManual || spec.transmission === 'MT');
 
 /** The charter's own unit rules, on top of the usual class and seat checks */
@@ -2780,7 +2875,7 @@ interface CharterTheme {
   iceOnly?: boolean;
   manual?: boolean;
   /** Limits the classes this theme books; any charter class if missing */
-  categories?: CarCategory[];
+  categories?: BookingClass[];
   /** Comes up mostly in this stretch of the year (month is 1-12) */
   window?: { month: number; from: number; to: number };
 }
@@ -2801,7 +2896,7 @@ const CHARTER_MANUAL_SHARE = 0.35;
 /** Share of all charters, outside and inside a green season */
 const CHARTER_GREEN_SHARE = 0.25;
 const CHARTER_SEASONAL_SHARE = 0.75;
-const PETROLHEAD_CATEGORIES: CarCategory[] = ['city', 'mpv', 'suv', '4x4', 'luxury', 'special'];
+const PETROLHEAD_CATEGORIES: BookingClass[] = ['city', 'mpv', 'suv', '4x4', 'premium', 'special'];
 
 export type CharterFlavour = 'green' | 'petrolhead';
 
@@ -2824,8 +2919,8 @@ const pickCharterTheme = (now: number, force?: CharterFlavour): CharterTheme | u
 };
 
 /** Does this model count for a charter of this theme in this class? */
-const isCharterModel = (spec: VehicleCatalogItem, category: CarCategory, theme?: CharterTheme): boolean =>
-  spec.category === category &&
+const isCharterModel = (spec: VehicleCatalogItem, category: BookingClass, theme?: CharterTheme): boolean =>
+  getBookingClass(spec) === category &&
   spec.buyPrice >= getCharterMinListPrice(category, theme?.iceOnly) &&
   meetsPowertrainRule(spec, theme?.rule) &&
   meetsPetrolheadRules(spec, { requiresIceOnly: theme?.iceOnly, requiresManual: theme?.manual });
@@ -2858,8 +2953,8 @@ export const canFulfillRequest = (
       : isCharityModel(spec) && spec.seats >= request.minSeats;
   }
   // A booking on rugged roads takes a 4x4 and nothing else: no other class, however high
-  if (request.requires4x4 && spec.category !== '4x4') return false;
-  if (CATEGORY_RANK[spec.category] < CATEGORY_RANK[request.requiredCategory]) return false;
+  if (request.requires4x4 && !is4x4(spec)) return false;
+  if (CLASS_RANK[getBookingClass(spec)] < CLASS_RANK[request.requiredCategory]) return false;
   if (spec.seats < request.minSeats) return false;
   return !request.preferredTransmission || spec.transmission === request.preferredTransmission;
 };
@@ -2883,7 +2978,7 @@ export const pickBestMatch = (eligible: OwnedVehicle[], request: RentalRequest, 
       return {
         v,
         spec,
-        step: request.isCharityMission ? 0 : CATEGORY_RANK[spec.category] - CATEGORY_RANK[request.requiredCategory],
+        step: request.isCharityMission ? 0 : CLASS_RANK[getBookingClass(spec)] - CLASS_RANK[request.requiredCategory],
         fuelOk: estimateTripFuelNeedPercent(spec, request, fuelMult) <= v.fuelLevel - 3,
         cut: (v.isUsed ? v.usedPayoutCut ?? 0.1 : 0) + (1 - getOffColorPayoutMult(v, livery)),
         offColor: getOffColorPayoutMult(v, livery) < 1,
@@ -2914,7 +3009,7 @@ export const pickBestMatch = (eligible: OwnedVehicle[], request: RentalRequest, 
 export const TERRAIN_PAYOUT_MULT = 1.15;
 export const TERRAIN_WEAR_MULT = 0.7;
 export const hasTerrainPerk = (spec: VehicleCatalogItem | undefined, request: { isHighlandRoute?: boolean }): boolean =>
-  Boolean(spec && spec.category === '4x4' && request.isHighlandRoute);
+  Boolean(spec && is4x4(spec) && request.isHighlandRoute);
 /** Payout after the terrain bonus, rounded to the nearest Rp 1.000 */
 export const applyTerrainPayout = (payout: number): number => Math.round((payout * TERRAIN_PAYOUT_MULT) / 1000) * 1000;
 /**
@@ -2978,7 +3073,7 @@ export const VIRAL_CSR_REPUTATION_TOPUP = 5;
 export const VIRAL_BOOST_DAYS = 30;
 export const VIRAL_DEMAND_MULT = 1.4;
 export const VIRAL_PAYOUT_MULT = 1.2;
-/** Share of new requests that come from the SUV / Luxury / MPV classes while the halo lasts */
+/** Share of new requests that come from the SUV / Premium / MPV classes while the halo lasts */
 export const VIRAL_CATEGORY_BIAS = 0.5;
 /** The next annual PKB payment is this much cheaper once */
 export const CSR_TAX_CREDIT_DISCOUNT = 0.25;
@@ -3231,10 +3326,10 @@ export const CHARITY_REPUTATION_GAIN: Record<'mpv' | 'suv' | '4x4' | 'remote', n
 
 /** A car that can do regional relief: an MPV, SUV or 4x4 */
 export const isCharityModel = (spec: VehicleCatalogItem): boolean =>
-  spec.category === 'mpv' || spec.category === 'suv' || spec.category === '4x4';
+  is4x4(spec) || getBookingClass(spec) === 'mpv' || getBookingClass(spec) === 'suv';
 
 /** Remote sites need a 4x4 with room for the team and supplies (5+ seats) */
-export const isRemoteCharityModel = (spec: VehicleCatalogItem): boolean => spec.category === '4x4' && spec.seats >= 5;
+export const isRemoteCharityModel = (spec: VehicleCatalogItem): boolean => is4x4(spec) && spec.seats >= 5;
 
 export const getCharityTier = (request: { charityTier?: CharityTier }): CharityTier => request.charityTier ?? 'regional';
 
@@ -3251,10 +3346,10 @@ export const canEverServeRemoteCharity = (vehicle: OwnedVehicle): boolean => {
 };
 
 export const getCharityMobilizationCost = (spec: VehicleCatalogItem, tier: CharityTier = 'regional'): number =>
-  CHARITY_MOBILIZATION_COST[tier === 'remote' ? 'remote' : spec.category === '4x4' ? '4x4' : spec.category === 'suv' ? 'suv' : 'mpv'];
+  CHARITY_MOBILIZATION_COST[tier === 'remote' ? 'remote' : is4x4(spec) ? '4x4' : getBookingClass(spec) === 'suv' ? 'suv' : 'mpv'];
 
 export const getCharityReputationGain = (spec: VehicleCatalogItem, tier: CharityTier = 'regional'): number =>
-  CHARITY_REPUTATION_GAIN[tier === 'remote' ? 'remote' : spec.category === '4x4' ? '4x4' : spec.category === 'suv' ? 'suv' : 'mpv'];
+  CHARITY_REPUTATION_GAIN[tier === 'remote' ? 'remote' : is4x4(spec) ? '4x4' : getBookingClass(spec) === 'suv' ? 'suv' : 'mpv'];
 
 export const getCharityWearMult = (tier: CharityTier): number => (tier === 'remote' ? REMOTE_CHARITY_WEAR_MULT : CHARITY_WEAR_MULT);
 
@@ -3441,7 +3536,7 @@ const pickAutoVehicle = (
     return fits[0] ?? null;
   }
 
-  const exact = fits.filter((v) => specOf(v).category === request.requiredCategory);
+  const exact = fits.filter((v) => getBookingClass(specOf(v)) === request.requiredCategory);
 
   if (level === 2) {
     if (exact.length > 0) return exact.reduce((a, b) => (b.condition > a.condition ? b : a));
@@ -3449,9 +3544,9 @@ const pickAutoVehicle = (
     // Smallest step up, healthiest car in that class, as long as the booking pays enough for it
     const upgrades = fits.filter((v) => isWorthUpgrading(v, request, minRateRatio, prices, livery));
     if (upgrades.length === 0) return null;
-    const nearestRank = Math.min(...upgrades.map((v) => CATEGORY_RANK[specOf(v).category]));
+    const nearestRank = Math.min(...upgrades.map((v) => CLASS_RANK[getBookingClass(specOf(v))]));
     return upgrades
-      .filter((v) => CATEGORY_RANK[specOf(v).category] === nearestRank)
+      .filter((v) => CLASS_RANK[getBookingClass(specOf(v))] === nearestRank)
       .reduce((a, b) => (b.condition > a.condition ? b : a));
   }
 
@@ -3618,7 +3713,7 @@ export const canServeVip = (vehicle: OwnedVehicle, booking: VipBooking, livery: 
       vehicle.status === 'idle' &&
       !vehicle.isUsed &&
       !isOffColor(vehicle, livery.companyColor) &&
-      spec.category === 'special' &&
+      getTier(spec) === 'special' &&
       meetsPowertrainRule(spec, booking.powertrainRule) &&
       spec.buyPrice >= booking.minListPrice &&
       spec.seats >= booking.minSeats &&
@@ -3637,7 +3732,7 @@ export const ownsQualifiedVipCar = (fleet: OwnedVehicle[], booking: VipBooking):
     return Boolean(
       spec &&
         !v.isUsed &&
-        spec.category === 'special' &&
+        getTier(spec) === 'special' &&
         spec.buyPrice >= booking.minListPrice &&
         spec.seats >= booking.minSeats &&
         meetsPowertrainRule(spec, booking.powertrainRule)
@@ -5161,6 +5256,9 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
 
   // 4. Seasonal / market events: expire finished ones, maybe start a new one
   const usedListings = advanceUsedListings(state.usedListings ?? [], prevHours, nextHours, hqCityId);
+  const refurbDue = state.refurbRefreshAtHour === undefined || nextHours >= state.refurbRefreshAtHour;
+  const refurbListings = refurbDue ? createRefurbStock(nextHours, hqCityId) : state.refurbListings;
+  const refurbRefreshAtHour = refurbDue ? nextHours + REFURB.refreshDays * HOURS_PER_DAY : state.refurbRefreshAtHour;
   const marketEvents = advanceMarketEvents(
     localEvents,
     state.eventFrequency ?? 'normal',
@@ -5179,6 +5277,8 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
     totalHoursElapsed: nextHours,
     marketEvents,
     usedListings,
+    refurbListings,
+    refurbRefreshAtHour,
     speed: newEventSpawned && state.autoPauseOnEvents ? 0 : state.speed,
     fleet: dispatched.fleet,
     requests: dispatched.requests,

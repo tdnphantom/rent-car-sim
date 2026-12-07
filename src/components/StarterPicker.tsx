@@ -1,6 +1,6 @@
 import React from 'react';
 import { STARTER_PRESETS } from '../data/legalConfig';
-import { getCatalogItem, VEHICLE_CATALOG } from '../engine/simulation';
+import { getCatalogItem, NEW_CAR_CATALOG } from '../engine/simulation';
 import { useT } from '../i18n/useT';
 import type { StarterDifficulty } from '../types/game';
 import { NoTranslate } from './NoTranslate';
@@ -19,7 +19,7 @@ export const StarterPicker: React.FC<{ value: StarterDifficulty; onChange: (valu
       {(Object.keys(STARTER_PRESETS) as StarterDifficulty[]).map((id) => {
         const preset = STARTER_PRESETS[id];
         const active = value === id;
-        const models = preset.randomCategory ? VEHICLE_CATALOG.filter((c) => c.category === preset.randomCategory).length : 0;
+        const models = preset.randomCategory ? NEW_CAR_CATALOG.filter((c) => c.category === preset.randomCategory).length : 0;
         return (
           <button
             key={id}
