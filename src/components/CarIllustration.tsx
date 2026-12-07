@@ -171,6 +171,8 @@ const getShape = (spec: VehicleCatalogItem): Shape => {
       return /Air EV|Wagon R|Binguo|VF 3|Seres E1/i.test(model) ? 'tallCity' : 'hatch';
     case 'sedan':
       return tier === 'special' ? 'limo' : 'sedan';
+    case 'sport':
+      return 'coupe';
     case 'mpv':
       if (tier !== 'standard') return 'luxVan';
       return /Luxio/i.test(model) ? 'van' : 'mpv';

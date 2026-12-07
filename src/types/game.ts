@@ -7,7 +7,7 @@
  *  sedan      Sedans and (for now) sports coupes
  *  commercial Pickups and passenger vans
  */
-export type VehicleCategory = 'lcgc' | 'city' | 'mpv' | 'suv' | 'sedan' | 'commercial';
+export type VehicleCategory = 'lcgc' | 'city' | 'mpv' | 'suv' | 'sedan' | 'sport' | 'commercial';
 /** Price and prestige tier, on top of the body style ('standard' when omitted) */
 export type VehicleSubCategory = 'standard' | 'premium' | 'special';
 export type DriveType = 'fwd' | 'rwd' | 'awd' | '4x4';

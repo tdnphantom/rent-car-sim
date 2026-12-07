@@ -1909,5 +1909,10 @@
   "Return": "Hasil",
   "Daily rate for this unit": "Tarif harian unit ini",
   "Yearly income, 20 days a month": "Pendapatan setahun, 20 hari per bulan",
-  "Resale value now": "Nilai jual sekarang"
+  "Resale value now": "Nilai jual sekarang",
+  "The top tabs sort cars by **body style**: **LCGC**, **City Car**, **MPV**, **SUV**, **Sedan**, **Sport** (coupes and convertibles) and **Commercial** (pickups and vans).": "Tab di atas memilah mobil menurut **bentuk bodi**: **LCGC**, **City Car**, **MPV**, **SUV**, **Sedan**, **Sport** (coupe dan konvertibel), dan **Komersial** (pikap dan van).",
+  "Sport": "Sport",
+  "Special Sport": "Sport Spesial",
+  "Sedans and fastbacks. Most are Premium or Special.": "Sedan dan fastback. Kebanyakan Premium atau Spesial.",
+  "Two-door coupes and convertibles. All are Special.": "Coupe dan konvertibel dua pintu. Semuanya Spesial."
 }

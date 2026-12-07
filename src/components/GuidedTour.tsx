@@ -141,7 +141,7 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       title: t('Body styles and tiers'),
       body: (
         <>
-          <p><Rich>{t('The top tabs sort cars by **body style**: **LCGC**, **City Car**, **MPV**, **SUV**, **Sedan** (with the sports coupes) and **Commercial** (pickups and vans).')}</Rich></p>
+          <p><Rich>{t('The top tabs sort cars by **body style**: **LCGC**, **City Car**, **MPV**, **SUV**, **Sedan**, **Sport** (coupes and convertibles) and **Commercial** (pickups and vans).')}</Rich></p>
           <p>
             <Pill tone="amber">{t('Premium')}</Pill>{' '}
             <Rich>{t('Business and wedding cars. They serve **Premium** bookings, mostly from companies, and any ordinary class below.')}</Rich>

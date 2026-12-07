@@ -403,7 +403,7 @@ export const getBookingClass = (spec: VehicleCatalogItem): BookingClass => {
   if (tier !== 'standard') return tier;
   if (is4x4(spec)) return '4x4';
   if (spec.category === 'commercial') return spec.seats >= 8 ? 'mpv' : 'suv';
-  return spec.category === 'sedan' ? 'city' : spec.category;
+  return spec.category === 'sedan' || spec.category === 'sport' ? 'city' : spec.category;
 };
 
 /**
@@ -631,7 +631,7 @@ const hubsOf = (cityId: string | null | undefined): RouteHub[] => {
 /** Booking classes a city is known for: 'economy' means LCGC and city cars, 'sedan' means corporate (premium) demand */
 const preferredClasses = (city: CityConfig): BookingClass[] =>
   city.preferredCategories.flatMap((c): BookingClass[] =>
-    c === 'economy' ? ['lcgc', 'city'] : c === 'sedan' ? ['premium'] : c === 'commercial' ? ['mpv'] : [c]
+    c === 'economy' ? ['lcgc', 'city'] : c === 'sedan' ? ['premium'] : c === 'commercial' ? ['mpv'] : c === 'sport' ? ['special'] : [c]
   );
 
 const randomBetween = (min: number, max: number): number =>
@@ -2790,7 +2790,7 @@ export const CLASS_LABEL: Record<BookingClass, string> = {
 };
 
 /** Body styles, as the Dealership tabs list them */
-export const BODY_ORDER: VehicleCategory[] = ['lcgc', 'city', 'mpv', 'suv', 'sedan', 'commercial'];
+export const BODY_ORDER: VehicleCategory[] = ['lcgc', 'city', 'mpv', 'suv', 'sedan', 'sport', 'commercial'];
 
 export const BODY_LABEL: Record<VehicleCategory, string> = {
   lcgc: 'LCGC',
@@ -2798,6 +2798,7 @@ export const BODY_LABEL: Record<VehicleCategory, string> = {
   mpv: 'MPV',
   suv: 'SUV',
   sedan: 'Sedan',
+  sport: 'Sport',
   commercial: 'Commercial',
 };
 
@@ -2807,7 +2808,8 @@ export const BODY_DESCRIPTION: Record<VehicleCategory, string> = {
   city: 'City cars and hatchbacks, including small EVs (Yaris, Brio RS, Swift...).',
   mpv: 'Family people carriers with three rows and room for luggage.',
   suv: 'SUVs and crossovers for family trips and city-to-city runs. High enough to shrug off floods.',
-  sedan: 'Sedans and sports coupes. Most are Premium or Special.',
+  sedan: 'Sedans and fastbacks. Most are Premium or Special.',
+  sport: 'Two-door coupes and convertibles. All are Special.',
   commercial: 'Pickups and passenger vans. Vans take MPV bookings, pickups take SUV bookings.',
 };
 
