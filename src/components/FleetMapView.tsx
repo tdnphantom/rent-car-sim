@@ -334,7 +334,7 @@ export const FleetMapView: React.FC = () => {
       {/* Main Split: Map Canvas + Telemetry Sidebar */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* MAP CONTAINER */}
-        <div ref={mapBoxRef} className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900 lg:col-span-8">
+        <div ref={mapBoxRef} className="stub-flat overflow-hidden rounded-xl border border-slate-800 bg-slate-900 lg:col-span-8">
           <div className="h-[55dvh] min-h-[320px] w-full lg:h-[480px]">
             <MapContainer
               key={hqCity.id}

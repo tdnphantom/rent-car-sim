@@ -39,24 +39,28 @@ const umpRateLabel = ({ archetype, umpMultiplier }: FinancialManagerCandidate): 
   return delta === 0 ? '±0%' : `${delta > 0 ? '+' : '−'}${Math.abs(delta)}%`;
 };
 
-const ManagerCard: React.FC<{ person: FinancialManagerCandidate; hqCityId: string | null; children: React.ReactNode }> = ({ person, hqCityId, children }) => {
+const ManagerCard: React.FC<{ person: FinancialManagerCandidate; hqCityId: string | null; hired?: boolean; children: React.ReactNode }> = ({ person, hqCityId, hired, children }) => {
   const t = useT();
   const spec = FINANCIAL_MANAGERS[person.archetype];
   return (
-    <div className="flex flex-col rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-      <p className="text-sm font-bold text-slate-100"><NoTranslate>{person.name}</NoTranslate></p>
+    <div data-active={hired} className="stub-card stub-p3 stub-nested stub-tilt flex flex-col rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+      <div className="stub-head">
+      <p className="stub-title text-sm font-bold text-slate-100"><NoTranslate>{person.name}</NoTranslate></p>
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${BADGE[person.archetype]}`}>{t(spec.label)}</span>
         <span className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
           <NoTranslate>{umpRateLabel(person)} UMP</NoTranslate>
         </span>
       </div>
+      </div>
+      <div className="stub-mono">
       <p className="mt-2 text-xs text-slate-300">
         <NoTranslate className="font-semibold text-slate-100">{idr(getFinancialManagerSalary(person, hqCityId))}</NoTranslate> {t('every 30 days')}
       </p>
       <p className="text-[11px] text-slate-500">
         <NoTranslate>{Math.round(person.umpMultiplier * 100)}%</NoTranslate> {t('of the HQ city minimum wage')} (<NoTranslate>{getCityOrNeutral(hqCityId).name} {idr(getCityOrNeutral(hqCityId).ump)}</NoTranslate>)
       </p>
+      </div>
       <ul className="mt-2 flex-1 space-y-1 text-xs text-slate-400">
         {spec.perks.map((perk) => (
           <li key={perk}>• {t(perk)}</li>
@@ -198,8 +202,8 @@ export const FinancialManagerPanel: React.FC = () => {
     showToast(res.ok ? 'ok' : 'err', res.ok ? t(okText) : t(res.error ?? 'Something went wrong.'));
 
   return (
-    <section data-tour="finance-manager" className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
-      <div className="flex items-start gap-3">
+    <section data-tour="finance-manager" className="stub-card stub-p5 rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
+      <div className="stub-head flex items-start gap-3">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-500/15 text-teal-400">
           <Briefcase className="h-6 w-6" />
         </div>
@@ -234,7 +238,7 @@ export const FinancialManagerPanel: React.FC = () => {
             {manager ? (
               <div className="max-w-md">
                 <p className="mb-1 text-xs font-semibold text-slate-300">{t('Current manager')}</p>
-                <ManagerCard person={manager} hqCityId={hqCityId}>
+                <ManagerCard person={manager} hqCityId={hqCityId} hired>
                   {manager.auditFlaggedDay !== undefined && (
                     <p className="mb-2 text-[11px] font-semibold text-rose-300">{t('Irregular vouchers flagged. Fire now to prevent theft.')}</p>
                   )}

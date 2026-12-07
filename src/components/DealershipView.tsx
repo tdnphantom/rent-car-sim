@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PaintBucket,
   BadgeDollarSign,
@@ -51,11 +51,13 @@ import { PowertrainBadge, PowertrainPerks } from './PowertrainBadge';
 import { getPowertrainType } from '../data/legalConfig';
 import { useT } from '../i18n/useT';
 import { TierBadge } from './TierBadge';
+import { FlipCard } from './FlipCard';
+import { CardTelemetry } from './CardTelemetry';
 import { REFURB, OLDER_GEN_RATE_CUT, MAX_FULL_OVERHAULS } from '../data/legalConfig';
 import { BadgeCheck } from 'lucide-react';
 import { matchesCarSearch } from '../utils/carSearch';
 import { Search } from 'lucide-react';
-import type { UsedCarListing, VehicleCatalogItem, VehicleCategory, VehicleSubCategory } from '../types/game';
+import type { OwnedVehicle, UsedCarListing, VehicleCatalogItem, VehicleCategory, VehicleSubCategory } from '../types/game';
 
 type SortKey = 'default' | 'priceAsc' | 'priceDesc' | 'rate' | 'efficiency' | 'year' | 'seats' | 'payback' | 'condition' | 'mileage';
 const TIER_FILTER_LABEL = { all: 'All Tiers', standard: 'Standard', premium: 'Premium', special: 'Special' } as const;
@@ -115,6 +117,9 @@ function FilterSelect<T extends string>({ label, value, options, onChange }: { l
 type TenorOption = 12 | 24 | 36 | 48 | 60;
 const TENOR_OPTIONS: TenorOption[] = [12, 24, 36, 48, 60];
 const DP_PRESETS = [20, 30, 40, 50, 60];
+
+/** New-car cards added at a time */
+const CARD_BATCH = 18;
 
 const formatIDR = (amount: number): string =>
   new Intl.NumberFormat('id-ID', {
@@ -210,6 +215,20 @@ export const DealershipView: React.FC = () => {
   if (marketTab === 'new' && (sortKey === 'condition' || sortKey === 'mileage')) setSortKey('default');
 
   const filteredCars = NEW_CAR_CATALOG.filter(matchesFilters);
+
+  // Hundreds of cards at once make the tab stall, so new cars are built in batches as the player scrolls
+  const [shownCount, setShownCount] = useState(CARD_BATCH);
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const marker = moreRef.current;
+    if (!marker) return;
+    const watcher = new IntersectionObserver(
+      ([entry]) => entry.isIntersecting && setShownCount((n) => n + CARD_BATCH),
+      { rootMargin: '800px' }
+    );
+    watcher.observe(marker);
+    return () => watcher.disconnect();
+  }, [shownCount, marketTab, filteredCars.length]);
   if (sortKey !== 'default') filteredCars.sort((a, b) => carSortValue(a) - carSortValue(b));
 
   // The guided tour points at an affordable automatic as the first car to buy
@@ -310,6 +329,22 @@ export const DealershipView: React.FC = () => {
       return carSortValue(ca, a.price, a) - carSortValue(cb, b.price, b);
     });
 
+  /** A car on sale as the unit that would arrive, for the telemetry on the back of its card */
+  const previewUnit = (car: VehicleCatalogItem, listing?: UsedCarListing): OwnedVehicle => ({
+    uid: `preview-${listing?.id ?? car.id}`,
+    catalogId: car.id,
+    plateNumber: listing?.plateNumber ?? '',
+    odometerKm: listing?.odometerKm ?? 0,
+    condition: listing?.condition ?? 100,
+    fuelLevel: listing?.fuelLevel ?? 100,
+    status: 'idle',
+    isUsed: Boolean(listing),
+    ageYearsAtPurchase: listing?.ageYears ?? 0,
+    usedPayoutCut: listing?.payoutCut,
+    registeredCityId: listing?.registeredCityId ?? hqCityId ?? undefined,
+    ...(listing?.isRefurbished ? { isRefurbished: true, overhaulCount: 1, lastOverhaulKm: listing.odometerKm } : {}),
+  });
+
   return (
     <div className="space-y-5">
       {/* Search, Header & Category Filter Pills */}
@@ -334,7 +369,7 @@ export const DealershipView: React.FC = () => {
             </button>
           )}
         </div>
-        <div>
+        <div className="basis-full">
           <div data-tour="dealer-toggle" className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-900 p-1" role="tablist">
             <button
               role="tab"
@@ -373,23 +408,22 @@ export const DealershipView: React.FC = () => {
               {t('Certified Refurbished')} (<NoTranslate>{refurbListings?.length ?? 0}</NoTranslate>)
             </button>
           </div>
-          <p className="mt-1.5 text-xs text-slate-400">
-            {marketTab === 'new' ? (
-              <>
-                {t('Factory-new units: full rental rates. Cash or 12–60 month bank financing, rates follow')}{' '}
-                <NoTranslate>
-                  {CENTRAL_BANK.name} ({(centralBankRate * 100).toFixed(2)}%)
-                </NoTranslate>
-                .
-              </>
-            ) : marketTab === 'refurb' ? (
-              <>
-                {t('Overhauled 2018–2022 models and recent fleet returns, with one full overhaul left. Loans up to 36 months at 1.5% over new-car rates. The whole stock changes every 3 days.')}
-              </>
-            ) : (
-              t('Cheaper second-hand units with wear. Customers pay 5–20% less for used cars, and older units wear faster. Bank financing costs 3% more than for new cars.')
-            )}
-          </p>
+          {/* All three descriptions share one cell, so the row is as tall as the longest and nothing below moves */}
+          <div className="mt-1.5 grid text-xs text-slate-400">
+            <p className={`[grid-area:1/1] ${marketTab === 'new' ? '' : 'invisible'}`}>
+              {t('Factory-new units: full rental rates. Cash or 12–60 month bank financing, rates follow')}{' '}
+              <NoTranslate>
+                {CENTRAL_BANK.name} ({(centralBankRate * 100).toFixed(2)}%)
+              </NoTranslate>
+              .
+            </p>
+            <p className={`[grid-area:1/1] ${marketTab === 'used' ? '' : 'invisible'}`}>
+              {t('Cheaper second-hand units with wear. Customers pay 5–20% less for used cars, and older units wear faster. Bank financing costs 3% more than for new cars.')}
+            </p>
+            <p className={`[grid-area:1/1] ${marketTab === 'refurb' ? '' : 'invisible'}`}>
+              {t('Overhauled 2018–2022 models and recent fleet returns, with one full overhaul left. Loans up to 36 months at 1.5% over new-car rates. The whole stock changes every 3 days.')}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -510,7 +544,7 @@ export const DealershipView: React.FC = () => {
       )}
       {/* Vehicle Catalog Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {filteredCars.map((car, carIndex) => {
+        {filteredCars.slice(0, Math.max(shownCount, starterIndex + 1)).map((car, carIndex) => {
           const ownedCount = getOwnedCount(car.id);
           const canAffordCash = cash >= car.buyPrice;
           const minDownPayment = Math.round(car.buyPrice * 0.2);
@@ -518,15 +552,16 @@ export const DealershipView: React.FC = () => {
           const roiDays = Math.ceil(car.buyPrice / Math.max(1, car.baseDailyRate));
 
           return (
-            <div
+            <FlipCard
               key={car.id}
               data-tour={carIndex === starterIndex ? 'dealer-new-card' : undefined}
-              className="lift-card flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow-sm"
+              back={() => <CardTelemetry spec={car} vehicle={previewUnit(car)} />}
+              className="stub-card stub-tilt lift-card flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow-sm"
             >
               <div>
                 <CarIllustration spec={car} paintColor={companyColor} className="mb-3" />
                 {/* Top Title & Owned Badge */}
-                <div className="flex items-start justify-between gap-2">
+                <div className="stub-head flex items-start justify-between gap-2">
                   <div>
                     <span className="inline-block rounded bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
                       {t(BODY_LABEL[car.category])} · {car.year}
@@ -546,7 +581,7 @@ export const DealershipView: React.FC = () => {
                 </div>
 
                 {/* Spec Grid */}
-                <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-950/60 p-2.5 text-xs text-slate-300">
+                <div className="stub-mono mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-950/60 p-2.5 text-xs text-slate-300">
                   <div className="flex items-center gap-1.5">
                     <Users className="h-3.5 w-3.5 text-slate-400" />
                     <span>{car.seats}{' '}{t('Seats')}</span>
@@ -577,7 +612,7 @@ export const DealershipView: React.FC = () => {
                 </div>
 
                 {/* Pricing & Unit Economics */}
-                <div className="mt-3 space-y-1.5 border-t border-slate-800 pt-3 text-xs">
+                <div className="stub-mono mt-3 space-y-1.5 border-t border-slate-800 pt-3 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-400">{t('OTR Price')}</span>
                     <span className="text-sm font-bold text-slate-100">
@@ -624,10 +659,11 @@ export const DealershipView: React.FC = () => {
                   {t('Finance')}
                 </button>
               </div>
-            </div>
+            </FlipCard>
           );
         })}
       </div>
+      {marketTab === 'new' && shownCount < filteredCars.length && <div ref={moreRef} aria-hidden="true" className="h-px" />}
         </>
       )}
 
@@ -663,14 +699,15 @@ export const DealershipView: React.FC = () => {
               const endsIn = listing.expiresAtHour - now;
 
               return (
-                <div
+                <FlipCard
                   key={listing.id}
                   data-tour={listingIndex === 0 ? 'dealer-used-card' : undefined}
-                  className="lift-card flex flex-col justify-between rounded-xl border border-amber-500/20 bg-slate-900/90 p-4 shadow-sm"
+                  back={() => <CardTelemetry spec={car} vehicle={previewUnit(car, listing)} price={listing.price} />}
+                  className="stub-card stub-tilt lift-card flex flex-col justify-between rounded-xl border border-amber-500/20 bg-slate-900/90 p-4 shadow-sm"
                 >
                   <div>
                     <CarIllustration spec={car} paintColor={paintId} className="mb-3" />
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="stub-head flex items-start justify-between gap-2">
                       <div>
                         <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
                           <Tag className="h-3 w-3" />
@@ -720,7 +757,7 @@ export const DealershipView: React.FC = () => {
                     </div>
 
                     {/* Condition & history */}
-                    <div className="mt-3 space-y-2 rounded-lg bg-slate-950/60 p-2.5 text-xs text-slate-300">
+                    <div className="stub-mono mt-3 space-y-2 rounded-lg bg-slate-950/60 p-2.5 text-xs text-slate-300">
                       <div>
                         <div className="mb-1 flex justify-between">
                           <span className="text-slate-400">{t('Condition')}</span>
@@ -752,7 +789,7 @@ export const DealershipView: React.FC = () => {
                     </div>
 
                     {/* Pricing */}
-                    <div className="mt-3 space-y-1.5 border-t border-slate-800 pt-3 text-xs">
+                    <div className="stub-mono mt-3 space-y-1.5 border-t border-slate-800 pt-3 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="text-slate-400">{t('Asking Price')}</span>
                         <span className="text-sm font-bold text-slate-100"><NoTranslate>{formatIDR(listing.price)}</NoTranslate></span>
@@ -840,7 +877,7 @@ export const DealershipView: React.FC = () => {
                       </button>
                     )}
                   </div>
-                </div>
+                </FlipCard>
               );
             })}
           </div>

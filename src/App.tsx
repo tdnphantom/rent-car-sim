@@ -12,6 +12,7 @@ import { SYSTEM_POLL_MS, useSystemStore } from './store/useSystemStore';
 import { BankruptcyModal } from './components/BankruptcyModal';
 import { CompanyModal } from './components/CompanyModal';
 import { HqSetupModal } from './components/HqSetupModal';
+import { applyFleetAccent } from './utils/cardStyle';
 import { NextActionBar } from './components/NextActionBar';
 import { ToastHost } from './components/ToastHost';
 import { TipsPanel } from './components/TipsPanel';
@@ -23,7 +24,7 @@ import { ServerEventModal } from './components/ServerEventModal';
 import { useIsMobile } from './utils/useIsMobile';
 import { AUTOSYNC_INTERVAL_MS, hasUnsyncedChanges, useAuthStore } from './store/useAuthStore';
 import { useGameStore } from './store/useGameStore';
-import { TICK_HOURS } from './engine/simulation';
+import { TICK_HOURS, getPaintColor } from './engine/simulation';
 import type { GameSpeed } from './types/game';
 import { playAlert, playCashRegister, playClick, playNews, unlockAudio } from './utils/sound';
 
@@ -83,6 +84,11 @@ function GameApp() {
   const isMobile = useIsMobile();
   const companyName = useGameStore((s) => s.companyName);
   const needsCompanySetup = companyName.trim() === '';
+  const fleetColor = useGameStore((s) => s.companyColor);
+  // The ticket style paints its highlights in the company's own colour
+  useEffect(() => {
+    applyFleetAccent(needsCompanySetup ? undefined : getPaintColor(fleetColor).hex);
+  }, [fleetColor, needsCompanySetup]);
   const hqCityId = useGameStore((s) => s.hqCityId);
   const needsHq = !needsCompanySetup && hqCityId === null;
   const tipsEnabled = useGameStore((s) => s.tipsEnabled);

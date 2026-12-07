@@ -151,6 +151,7 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
             <Rich>{t('Flagships and exotics, the highest class. Only these can serve **VIP jobs**.')}</Rich>
           </p>
           <p><Rich>{t('A **4x4** badge marks four-wheel drive for rough roads and remote relief. It sits on SUVs and pickups and pays higher annual tax.')}</Rich></p>
+          <p><Rich>{t('Press **Inspect details** to flip a car card and see its **wear, tax and return**; it works in the **Garage** too. If the game feels slow, switch **3D** to **2D** at the top of the screen.')}</Rich></p>
           <p><Rich>{t('Type in the **search box** (a brand, model, **SUV**, **premium**, **EV**, **AWD**...) or use the **Tier** buttons and **4x4 only** to narrow the list, then **sort** by price, daily rate or efficiency.')}</Rich></p>
         </>
       ),

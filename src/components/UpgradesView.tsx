@@ -237,8 +237,8 @@ export const UpgradesView: React.FC = () => {
       </div>
 
       {/* Auto-dispatch card */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <section data-active={owned > 0} className="stub-card stub-p5 rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
+        <div className="stub-head flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
               <Bot className="h-6 w-6" />
@@ -449,8 +449,8 @@ export const UpgradesView: React.FC = () => {
       )}
 
       {/* In-house roadside assistance */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <section data-active={roadLevel > 0} className="stub-card stub-p5 rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
+        <div className="stub-head flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
               <Truck className="h-6 w-6" />
@@ -540,8 +540,8 @@ export const UpgradesView: React.FC = () => {
       </section>
 
       {/* Legal entity & HQ relocation */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
-        <div className="flex items-start gap-3">
+      <section className="stub-card stub-p5 rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
+        <div className="stub-head flex items-start gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
             <Building2 className="h-6 w-6" />
           </div>
@@ -616,8 +616,8 @@ export const UpgradesView: React.FC = () => {
       </section>
 
       {/* In-house repairman */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <section data-active={mechLevel > 0} className="stub-card stub-p5 rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
+        <div className="stub-head flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
               <Wrench className="h-6 w-6" />
@@ -862,8 +862,8 @@ export const UpgradesView: React.FC = () => {
       <GpsTrackerPanel />
 
       {/* Legal Counsel */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <section data-active={legalLevel > 0} className="stub-card stub-p5 rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
+        <div className="stub-head flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-400">
               <Scale className="h-6 w-6" />
@@ -938,8 +938,8 @@ export const UpgradesView: React.FC = () => {
       <FinancialManagerPanel />
 
       {/* Corporate Lawyer Retainer */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
-        <div className="flex items-start gap-3">
+      <section data-active={lawyerRetainer > 0} className="stub-card stub-p5 rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm">
+        <div className="stub-head flex items-start gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-400">
             <Scale className="h-6 w-6" />
           </div>
@@ -991,8 +991,8 @@ export const UpgradesView: React.FC = () => {
       </section>
 
       {/* Backdoor PR / Bribe */}
-      <section className="rounded-xl border border-rose-500/30 bg-slate-900/90 p-5 shadow-sm">
-        <div className="flex items-start gap-3">
+      <section className="stub-card stub-p5 rounded-xl border border-rose-500/30 bg-slate-900/90 p-5 shadow-sm">
+        <div className="stub-head flex items-start gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
             <ShieldAlert className="h-6 w-6" />
           </div>
@@ -1063,8 +1063,10 @@ export const UpgradesView: React.FC = () => {
             return (
               <div
                 key={l.level}
-                className={`rounded-xl border p-4 ${have ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-slate-800 bg-slate-900/60'}`}
+                data-active={have}
+                className={`stub-card stub-tilt rounded-xl border p-4 ${have ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-slate-800 bg-slate-900/60'}`}
               >
+                <div className="stub-head">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-bold text-slate-100">
                     {t('Level')}{' '}{l.level} · {t(l.name)}
@@ -1072,6 +1074,7 @@ export const UpgradesView: React.FC = () => {
                   {have && <Check className="h-4 w-4 text-emerald-400" />}
                 </div>
                 <p className="text-xs text-slate-400"><NoTranslate>{formatIDR(AUTO_DISPATCH_PRICES[l.level])}</NoTranslate></p>
+                </div>
                 <ul className="mt-2 space-y-1 text-xs text-slate-400">
                   {l.perks.map((p) => (
                     <li key={p}>• {t(p)}</li>

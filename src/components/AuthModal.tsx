@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from '../i18n/useT';
 import { LanguageToggle } from './LanguageToggle';
+import { CardStyleToggle } from './CardStyleToggle';
 import {
   Car,
   CloudUpload,
@@ -47,6 +48,8 @@ export const AuthModal: React.FC = () => {
   const isRegister = mode === 'register';
   // The rest of the form unfolds once there is a name. It stays in the page so password managers can fill it.
   const showSecret = username.trim() !== '' || password !== '';
+  // One field at a time: confirmation waits until a password is being typed
+  const showConfirm = password !== '' || confirm !== '';
 
   useEffect(() => {
     usernameRef.current?.focus();
@@ -80,9 +83,9 @@ export const AuthModal: React.FC = () => {
       <LanguageToggle className="absolute right-16 top-4 z-20" />
       {/* Backdrop: soft colour glows over a faint grid */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        <div className="absolute -left-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-sky-600/20 blur-3xl" />
-        <div className="absolute -bottom-40 right-0 h-[30rem] w-[30rem] rounded-full bg-indigo-600/20 blur-3xl" />
-        <div className="absolute bottom-1/3 left-1/3 h-72 w-72 rounded-full bg-amber-500/10 blur-3xl" />
+        <div className="fx-glow absolute -left-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-sky-600/20 blur-3xl" />
+        <div className="fx-glow absolute -bottom-40 right-0 h-[30rem] w-[30rem] rounded-full bg-indigo-600/20 blur-3xl" />
+        <div className="fx-glow absolute bottom-1/3 left-1/3 h-72 w-72 rounded-full bg-amber-500/10 blur-3xl" />
         <div
           className="absolute inset-0 opacity-[0.07]"
           style={{
@@ -108,7 +111,7 @@ export const AuthModal: React.FC = () => {
         {/* Hero */}
         <section className="auth-rise">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 shadow-lg shadow-sky-900/50">
+            <div className="auth-logo flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 shadow-lg shadow-sky-900/50">
               <Car className="h-6 w-6 text-white" />
             </div>
             <div>
@@ -128,12 +131,13 @@ export const AuthModal: React.FC = () => {
           </p>
 
           <ul className="mt-8 hidden gap-3 sm:grid sm:grid-cols-2">
-            {FEATURES.map(({ icon: Icon, title, text }) => (
+            {FEATURES.map(({ icon: Icon, title, text }, i) => (
               <li
                 key={title}
-                className="rounded-xl border border-slate-800/80 bg-slate-900/40 p-3.5 backdrop-blur transition hover:border-slate-700"
+                style={{ animationDelay: `${250 + i * 110}ms` }}
+                className="auth-feature stub-tilt rounded-xl border border-slate-800/80 bg-slate-900/40 p-3.5 backdrop-blur transition hover:border-slate-700"
               >
-                <Icon className="h-4 w-4 text-sky-400" />
+                <Icon className="auth-feature-icon h-4 w-4 text-sky-400" />
                 <p className="mt-2 text-sm font-semibold text-slate-200">{t(title)}</p>
                 <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{t(text)}</p>
               </li>
@@ -151,13 +155,15 @@ export const AuthModal: React.FC = () => {
 
         {/* Form card */}
         <section className="auth-rise [animation-delay:120ms]">
-          <div className="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8">
-            <h2 className="text-xl font-bold text-slate-100">{isRegister ? t('Create your account') : t('Welcome back')}</h2>
+          <div className="auth-card stub-card stub-login stub-tilt rounded-2xl border border-slate-700/60 bg-slate-900/70 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8">
+            <div className="stub-head">
+              <h2 className="text-xl font-bold text-slate-100">{isRegister ? t('Create your account') : t('Welcome back')}</h2>
             <p className="mt-1 text-sm text-slate-400">
               {isRegister ? t('Your company is saved to the cloud.') : t('Sign in to continue managing your fleet.')}
             </p>
+            </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-950/70 p-1" role="tablist">
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-950/70 p-1" role="tablist">
               {(['login', 'register'] as const).map((m) => (
                 <button
                   key={m}
@@ -197,7 +203,7 @@ export const AuthModal: React.FC = () => {
 
               <div
                 inert={!showSecret}
-                className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
+                className={`auth-unfold grid transition-[grid-template-rows,opacity] duration-500 ease-in-out motion-reduce:transition-none ${
                   showSecret ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
                 }`}
               >
@@ -230,21 +236,32 @@ export const AuthModal: React.FC = () => {
                     </label>
 
                     {isRegister && (
-                      <label className="block text-xs font-medium text-slate-300">
-                        {t('Confirm password')}
-                        <div className="relative mt-1.5">
-                          <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                          <input
-                            className={fieldClass}
-                            type={showPassword ? 'text' : 'password'}
-                            value={confirm}
-                            onChange={(e) => setConfirm(e.target.value)}
-                            placeholder="••••••••"
-                            autoComplete="new-password"
-                            required
-                          />
+                      <div
+                        inert={!showConfirm}
+                        className={`auth-unfold !mt-0 grid transition-[grid-template-rows,opacity] duration-500 ease-in-out motion-reduce:transition-none ${
+                          showConfirm ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                        }`}
+                      >
+                        <div className="-mx-1 overflow-hidden px-1">
+                          <div className="pb-0.5 pt-4">
+                            <label className="block text-xs font-medium text-slate-300">
+                              {t('Confirm password')}
+                              <div className="relative mt-1.5">
+                                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                                <input
+                                  className={fieldClass}
+                                  type={showPassword ? 'text' : 'password'}
+                                  value={confirm}
+                                  onChange={(e) => setConfirm(e.target.value)}
+                                  placeholder="••••••••"
+                                  autoComplete="new-password"
+                                  required
+                                />
+                              </div>
+                            </label>
+                          </div>
                         </div>
-                      </label>
+                      </div>
                     )}
 
                     {isRegister && (
@@ -268,7 +285,7 @@ export const AuthModal: React.FC = () => {
               <button
                 type="submit"
                 disabled={busy}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:from-sky-400 hover:to-indigo-500 focus:outline-none focus:ring-2 focus:ring-sky-400/50 disabled:cursor-wait disabled:opacity-70"
+                className="auth-submit mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:from-sky-400 hover:to-indigo-500 focus:outline-none focus:ring-2 focus:ring-sky-400/50 disabled:cursor-wait disabled:opacity-70"
               >
                 {busy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -291,6 +308,7 @@ export const AuthModal: React.FC = () => {
                 {isRegister ? t('Sign in') : t('Create an account')}
               </button>
             </p>
+            <CardStyleToggle choice className="mt-4 border-t border-slate-800 pt-4" />
           </div>
         </section>
       </div>

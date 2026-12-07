@@ -500,26 +500,26 @@ export const FinanceLedgerView: React.FC = () => {
         {t('Income & Outcome Flow')}
       </h2>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-          <p className="text-xs text-slate-400">{t('All-Time Total Income')}</p>
-          <p className="mt-1 text-xl font-bold text-emerald-400"><NoTranslate>{formatIDR(totalIncome)}</NoTranslate></p>
+        <div className="stub-card rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <p className="stub-head text-xs text-slate-400">{t('All-Time Total Income')}</p>
+          <p className="stub-mono mt-1 text-xl font-bold text-emerald-400"><NoTranslate>{formatIDR(totalIncome)}</NoTranslate></p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-          <p className="text-xs text-slate-400">{t('All-Time Total Expenses')}</p>
-          <p className="mt-1 text-xl font-bold text-rose-400"><NoTranslate>{formatIDR(totalExpense)}</NoTranslate></p>
+        <div className="stub-card rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <p className="stub-head text-xs text-slate-400">{t('All-Time Total Expenses')}</p>
+          <p className="stub-mono mt-1 text-xl font-bold text-rose-400"><NoTranslate>{formatIDR(totalExpense)}</NoTranslate></p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-          <p className="text-xs text-slate-400">{t('All-Time Net')}</p>
-          <p className={`mt-1 text-xl font-bold ${totalNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+        <div className="stub-card rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <p className="stub-head text-xs text-slate-400">{t('All-Time Net')}</p>
+          <p className={`stub-mono mt-1 text-xl font-bold ${totalNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
             <NoTranslate>{totalNet > 0 ? '+' : ''}{formatIDR(totalNet)}</NoTranslate>
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-          <p className="text-xs text-slate-400">{t('Monthly Installment Obligation')}</p>
-          <p className="mt-1 text-xl font-bold text-amber-300">
+        <div className="stub-card rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <p className="stub-head text-xs text-slate-400">{t('Monthly Installment Obligation')}</p>
+          <p className="stub-mono mt-1 text-xl font-bold text-amber-300">
             <NoTranslate>{formatIDR(monthlyDebtCommitment)}</NoTranslate>{' '}
             <span className="text-xs font-normal text-slate-400">/ 30d</span>
           </p>
@@ -648,9 +648,9 @@ export const FinanceLedgerView: React.FC = () => {
                 return (
                   <div
                     key={loan.id}
-                    className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 text-xs"
+                    className="stub-card rounded-xl border border-slate-800 bg-slate-900/90 p-4 text-xs"
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="stub-head flex items-start justify-between gap-2">
                       <div>
                         <p className="text-sm font-bold text-slate-100">
                           <NoTranslate>{spec ? `${spec.brand} ${spec.model}` : loan.vehicleUid}</NoTranslate>
@@ -708,12 +708,12 @@ export const FinanceLedgerView: React.FC = () => {
                 {t('Working-capital loans')} ({cashLoans.length})
               </h3>
               {cashLoans.map((loan) => (
-                <div key={loan.id} className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 text-xs">
-                  <div className="flex items-center justify-between">
+                <div key={loan.id} className="stub-card rounded-xl border border-slate-800 bg-slate-900/90 p-4 text-xs">
+                  <div className="stub-head flex items-center justify-between">
                     <NoTranslate className="text-sm font-bold text-slate-100">{getBank(loan.bankId)?.name}</NoTranslate>
                     <NoTranslate className="font-semibold text-sky-300">{(loan.annualInterestRate * 100).toFixed(2)}%</NoTranslate>
                   </div>
-                  <div className="mt-2 space-y-1.5 border-t border-slate-800 pt-2.5">
+                  <div className="stub-mono mt-2 space-y-1.5 border-t border-slate-800 pt-2.5">
                     <div className="flex justify-between">
                       <span className="text-slate-400">{t('Monthly Installment')}</span>
                       <NoTranslate className="font-bold text-rose-300">{formatIDR(loan.monthlyInstallment)}</NoTranslate>

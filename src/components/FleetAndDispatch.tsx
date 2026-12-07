@@ -97,6 +97,8 @@ import { OLDER_GEN_RATE_CUT, getRestorationCost, getWearKm, RESTORATION_HOURS, M
 import { InreyenBadge } from './InreyenBadge';
 import { PowertrainBadge } from './PowertrainBadge';
 import { TierBadge } from './TierBadge';
+import { FlipCard } from './FlipCard';
+import { CardTelemetry } from './CardTelemetry';
 import { CarIllustration } from './CarIllustration';
 import { GarageToolbar } from './GarageToolbar';
 import {
@@ -455,10 +457,12 @@ export const FleetAndDispatch: React.FC = () => {
                   : 0;
 
                 return (
-                  <div
+                  <FlipCard
                     key={vehicle.uid}
                     data-tour={vehicleIndex === 0 ? 'fleet-card' : undefined}
-                    className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow-sm"
+                    data-trip={vehicle.status === 'rented'}
+                    back={() => <CardTelemetry spec={spec} vehicle={vehicle} />}
+                    className="stub-card stub-tilt rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow-sm"
                   >
                     {view !== 'compact' && <CarIllustration spec={spec} paintColor={vehicle.paintColor ?? companyColor} className="mb-3" />}
                     {view === 'compact' && (
@@ -478,7 +482,7 @@ export const FleetAndDispatch: React.FC = () => {
                       </div>
                     )}
                     {/* Header Row */}
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="stub-head flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-slate-100">
@@ -564,7 +568,7 @@ export const FleetAndDispatch: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 text-xs text-slate-400">
+                        <p className="stub-mono mt-0.5 text-xs text-slate-400">
                           {vehicle.modelYear ?? spec.year} · {spec.trim} · {t(BODY_LABEL[spec.category])} · {spec.transmission} ·{' '}
                           {spec.seats}{' '}{t('seats ·')}{' '}<NoTranslate>{Math.round(vehicle.odometerKm).toLocaleString('id-ID')} km</NoTranslate>{' '}
                           <MileageBadge odometerKm={getWearKm(vehicle)} />
@@ -581,7 +585,7 @@ export const FleetAndDispatch: React.FC = () => {
                       </div>
 
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${
+                        className={`stub-flag rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${
                           vehicle.status === 'idle'
                             ? 'bg-emerald-500/15 text-emerald-300'
                             : vehicle.status === 'rented'
@@ -961,7 +965,7 @@ export const FleetAndDispatch: React.FC = () => {
                         </button>
                       </div>
                     )}
-                  </div>
+                  </FlipCard>
                 );
               })}
             </div>

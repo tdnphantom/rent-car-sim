@@ -41,6 +41,7 @@ import { CompanyModal } from './CompanyModal';
 import { getCityOrNeutral, getPaintColor } from '../engine/simulation';
 import { NoTranslate } from './NoTranslate';
 import { LanguageToggle } from './LanguageToggle';
+import { CardStyleToggle } from './CardStyleToggle';
 import { CarVisualsToggle } from './CarVisualsToggle';
 import { useT } from '../i18n/useT';
 import { useIsMobile } from '../utils/useIsMobile';
@@ -282,6 +283,7 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
               <div className="flex items-center justify-between gap-2 px-3.5 py-2">
                 <LanguageToggle />
                 <CarVisualsToggle />
+                <CardStyleToggle />
               </div>
               <div className="my-1 border-t border-slate-800" />
             </>
@@ -530,6 +532,7 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
 
               <LanguageToggle />
               <CarVisualsToggle />
+              <CardStyleToggle />
 
               <button
                 onClick={toggleTheme}

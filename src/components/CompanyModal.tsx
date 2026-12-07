@@ -7,6 +7,7 @@ import { LanguageToggle } from './LanguageToggle';
 import { HqRelocationPanel } from './HqRelocationPanel';
 import { ModalShell, inputClass } from './ModalShell';
 import { NoTranslate } from './NoTranslate';
+import { CardStyleToggle } from './CardStyleToggle';
 
 interface CompanyModalProps {
   open: boolean;
@@ -161,6 +162,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({ open, onClose, mode 
             {isSetup ? t('Start company') : t('Save')}
           </button>
         </div>
+        {mode === 'setup' && <CardStyleToggle choice />}
       </form>
 
       {!isSetup && hqCityId && (
