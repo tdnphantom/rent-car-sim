@@ -1,0 +1,18 @@
+City-Car
+Hatchback
+Sedan
+Fastback
+Coupe
+Convertible
+LMPV
+MPV
+Premium MPV
+MinibusOrVan
+LSUV
+Comp-SUV
+Coup-SUV
+Mid-SUV
+Lar-SUV
+LDFR-SUV
+Off-Road
+Pickup

@@ -63,14 +63,6 @@
 :root[data-card-style='ticket'] .stub-card.stub-p3 {
   --stub-pad: 0.75rem;
 }
-:root[data-card-style='ticket'] .stub-card.stub-login {
-  --stub-pad: 1.5rem;
-}
-@media (min-width: 640px) {
-  :root[data-card-style='ticket'] .stub-card.stub-login {
-    --stub-pad: 2rem;
-  }
-}
 /* Cards that sit on another card cut their notches in that card's colour */
 :root[data-card-style='ticket'] .stub-card.stub-nested {
   --notch: var(--color-slate-900);
@@ -348,4 +340,82 @@
   :root[data-card-style='ticket'] .speed-merged,
   :root[data-card-style='ticket'] .speed-merged::before,
   :root[data-card-style='ticket'] .speed-merged::after { animation: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Sign-in ticket: two stubs meeting at the perforation, torn on entry */
+/* ------------------------------------------------------------------ */
+:root[data-card-style='ticket'] .auth-ticket {
+  --pad: 1.5rem;
+  --edge: color-mix(in srgb, var(--color-slate-700) 60%, transparent);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+}
+@media (min-width: 640px) {
+  :root[data-card-style='ticket'] .auth-ticket {
+    --pad: 2rem;
+  }
+}
+:root[data-card-style='ticket'] .auth-ticket > :is(.tear-top, .tear-bottom) {
+  position: relative;
+  border: 1px solid var(--edge);
+  background: var(--color-slate-900);
+}
+:root[data-card-style='ticket'] .auth-ticket > .tear-top {
+  padding: var(--pad) var(--pad) 0.875rem;
+  border-bottom: 2px dotted var(--color-slate-700);
+  border-radius: 12px 12px 0 0;
+}
+:root[data-card-style='ticket'] .auth-ticket > .tear-bottom {
+  padding: 0.875rem var(--pad) var(--pad);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+/* The 2D card spaces its tabs with a margin; here the stub padding does it */
+:root[data-card-style='ticket'] .auth-ticket > .tear-bottom > :first-child {
+  margin-top: 0;
+}
+/* Each stub carries its own quarter of the two side notches, so they part with it */
+:root[data-card-style='ticket'] .auth-ticket > :is(.tear-top, .tear-bottom)::before,
+:root[data-card-style='ticket'] .auth-ticket > :is(.tear-top, .tear-bottom)::after {
+  content: '';
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: var(--color-slate-950);
+  border: 0 solid var(--color-slate-700);
+  pointer-events: none;
+}
+:root[data-card-style='ticket'] .auth-ticket > :is(.tear-top, .tear-bottom)::before { left: -1px; border-right-width: 1px; }
+:root[data-card-style='ticket'] .auth-ticket > :is(.tear-top, .tear-bottom)::after { right: -1px; border-left-width: 1px; }
+:root[data-card-style='ticket'] .auth-ticket > .tear-top::before { bottom: -2px; border-top-width: 1px; border-top-right-radius: 100%; }
+:root[data-card-style='ticket'] .auth-ticket > .tear-top::after { bottom: -2px; border-top-width: 1px; border-top-left-radius: 100%; }
+:root[data-card-style='ticket'] .auth-ticket > .tear-bottom::before { top: 0; border-bottom-width: 1px; border-bottom-right-radius: 100%; }
+:root[data-card-style='ticket'] .auth-ticket > .tear-bottom::after { top: 0; border-bottom-width: 1px; border-bottom-left-radius: 100%; }
+
+:root[data-card-style='ticket'] .auth-ticket.is-tearing {
+  pointer-events: none;
+}
+:root[data-card-style='ticket'] .auth-ticket.is-tearing > .tear-top {
+  animation: tear-top 550ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+:root[data-card-style='ticket'] .auth-ticket.is-tearing > .tear-bottom {
+  transform-origin: top left;
+  animation: tear-bottom 550ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes tear-top {
+  to { transform: translate3d(-8px, -28px, 0) rotate(-4deg); opacity: 0; }
+}
+@keyframes tear-bottom {
+  to { transform: translate3d(12px, 52px, 0) rotate(5.5deg); opacity: 0; }
+}
+@keyframes tear-fade {
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-card-style='ticket'] .auth-ticket.is-tearing > :is(.tear-top, .tear-bottom) {
+    animation: tear-fade 150ms linear forwards;
+  }
 }

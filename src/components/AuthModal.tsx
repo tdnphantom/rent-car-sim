@@ -20,6 +20,11 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { getTheme, subscribeTheme, toggleTheme } from '../utils/theme';
+import { getCardStyle } from '../utils/cardStyle';
+
+/** How long the ticket takes to tear apart; with reduced motion it only fades (see ticket.css) */
+const TEAR_MS = 550;
+const TEAR_FADE_MS = 150;
 
 const FEATURES = [
   { icon: MapPinned, title: 'Live GPS dispatch', text: 'Watch every rental follow real roads across Java, rush hour included.' },
@@ -42,6 +47,7 @@ export const AuthModal: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [isTearing, setIsTearing] = useState(false);
   const usernameRef = useRef<HTMLInputElement | null>(null);
   const theme = useSyncExternalStore(subscribeTheme, getTheme);
 
@@ -55,6 +61,15 @@ export const AuthModal: React.FC = () => {
     usernameRef.current?.focus();
   }, []);
 
+  /** The 3D ticket tears along its perforation before the game opens; the 2D style goes straight in */
+  const tear = () =>
+    new Promise<void>((done) => {
+      if (getCardStyle() !== 'ticket') return done();
+      setIsTearing(true);
+      const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.setTimeout(done, quick ? TEAR_FADE_MS : TEAR_MS);
+    });
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -65,7 +80,7 @@ export const AuthModal: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      await signIn(mode, username.trim(), password);
+      await signIn(mode, username.trim(), password, tear);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setBusy(false);
@@ -155,15 +170,19 @@ export const AuthModal: React.FC = () => {
 
         {/* Form card */}
         <section className="auth-rise [animation-delay:120ms]">
-          <div className="auth-card stub-card stub-login stub-tilt rounded-2xl border border-slate-700/60 bg-slate-900/70 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8">
-            <div className="stub-head">
+          <div
+            inert={isTearing}
+            className={`auth-card auth-ticket stub-tilt ${isTearing ? 'is-tearing' : ''} rounded-2xl border border-slate-700/60 bg-slate-900/70 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8`}
+          >
+            <div className="tear-top">
               <h2 className="text-xl font-bold text-slate-100">{isRegister ? t('Create your account') : t('Welcome back')}</h2>
             <p className="mt-1 text-sm text-slate-400">
               {isRegister ? t('Your company is saved to the cloud.') : t('Sign in to continue managing your fleet.')}
             </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-950/70 p-1" role="tablist">
+            <div className="tear-bottom">
+            <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-950/70 p-1" role="tablist">
               {(['login', 'register'] as const).map((m) => (
                 <button
                   key={m}
@@ -309,6 +328,7 @@ export const AuthModal: React.FC = () => {
               </button>
             </p>
             <CardStyleToggle choice className="mt-4 border-t border-slate-800 pt-4" />
+            </div>
           </div>
         </section>
       </div>

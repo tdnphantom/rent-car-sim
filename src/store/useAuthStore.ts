@@ -42,7 +42,8 @@ interface AuthState {
   forceLogout: () => Promise<void>;
   dismissLogoutNotice: () => void;
   restoreSession: () => Promise<void>;
-  signIn: (mode: 'login' | 'register', username: string, password: string) => Promise<void>;
+  /** `beforeEnter` runs once the account is accepted and loaded, while the sign-in screen is still up */
+  signIn: (mode: 'login' | 'register', username: string, password: string, beforeEnter?: () => Promise<void>) => Promise<void>;
   /** Returns false (and stays signed in) if unsynced progress could not be saved, unless forced */
   signOut: (force?: boolean) => Promise<boolean>;
   syncNow: () => Promise<boolean>;
@@ -231,7 +232,7 @@ export const useAuthStore = create<AuthState>()((set, get) => {
       }
     },
 
-    signIn: async (mode, username, password) => {
+    signIn: async (mode, username, password, beforeEnter) => {
       const session = mode === 'register' ? await api.register(username, password) : await api.login(username, password);
       let stranded = false;
       try {
@@ -241,6 +242,7 @@ export const useAuthStore = create<AuthState>()((set, get) => {
         void api.logout(session.token).catch(() => undefined);
         throw err;
       }
+      await beforeEnter?.();
       applySession(session);
       if (stranded || mode === 'register' || !get().lastSyncedAt) void get().syncNow();
     },
