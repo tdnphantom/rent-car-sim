@@ -43,7 +43,14 @@
   - Jeep → `Jaip`
   - Kia → `KOE`
   - Genesis → `Genosei`
-
+  - Rolls-Royce → `Rolled-Rocks`
+  - Brabus → `Berhembus`
+  - Maybach → `Embach`
+  - Mercedes-AMG → `Mercury ODM`
+  - MG → `Ge'eM`
+  - Jetour → `Jotor`
+  - Jaecoo → `Jekoc`
+  - Chery → `Stroberi`
 
 - **Parody Bank Names:** 
   - BRI → `Bank BRO`

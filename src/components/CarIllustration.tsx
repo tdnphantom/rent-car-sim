@@ -160,9 +160,9 @@ const PROFILES: Record<Shape, Profile> = {
 /** Body style and tier pick the family; a few model names change the silhouette within it */
 const getShape = (spec: VehicleCatalogItem): Shape => {
   const model = spec.model;
-  if (/Mustang|Camaro|Corvette|GR86|MX-5|Type R|Supra|Cayman|^911|^Z$|^M2$/i.test(model)) return 'coupe';
-  if (/F-150|Sierra|Hummer|Gladiator/i.test(model)) return 'truck';
-  if (/Escalade|Suburban|Yukon/i.test(model)) return 'bigSuv';
+  if (/Mustang|Camaro|Corvette|GR86|MX-5|Cyberster|GT 63|GT-R|Type R|Supra|Cayman|^911|^Z$|^M2$/i.test(model)) return 'coupe';
+  if (/F-150|Sierra|Hummer|Gladiator|Tundra/i.test(model)) return 'truck';
+  if (/Escalade|Suburban|Yukon|Tahoe|Sequoia/i.test(model)) return 'bigSuv';
   if (spec.driveType === '4x4') return /Hilux|Triton|Ranger/i.test(model) ? 'pickup' : 'offroad';
   const tier = spec.subCategory ?? 'standard';
   switch (spec.category) {
