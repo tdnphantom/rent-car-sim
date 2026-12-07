@@ -21,7 +21,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { getTheme, subscribeTheme, toggleTheme } from '../utils/theme';
 
 const FEATURES = [
-  { icon: MapPinned, title: 'Live GPS dispatch', text: 'Watch every rental follow real Jakarta roads, rush hour included.' },
+  { icon: MapPinned, title: 'Live GPS dispatch', text: 'Watch every rental follow real roads across Java, rush hour included.' },
   { icon: Tags, title: 'New & used dealers', text: 'Buy cash or finance. Cheaper used cars trade income for price.' },
   { icon: CalendarClock, title: 'Seasonal events', text: 'Fuel hikes, Lebaran rushes and floods keep the market moving.' },
   { icon: CloudUpload, title: 'Cloud saves', text: 'Your fleet follows you from desktop to phone.' },
@@ -45,6 +45,8 @@ export const AuthModal: React.FC = () => {
   const theme = useSyncExternalStore(subscribeTheme, getTheme);
 
   const isRegister = mode === 'register';
+  // The rest of the form unfolds once there is a name. It stays in the page so password managers can fill it.
+  const showSecret = username.trim() !== '' || password !== '';
 
   useEffect(() => {
     usernameRef.current?.focus();
@@ -75,7 +77,7 @@ export const AuthModal: React.FC = () => {
 
   return (
     <div className="relative flex min-h-screen items-center overflow-hidden bg-slate-950">
-      <LanguageToggle className="absolute right-4 top-4 z-20" />
+      <LanguageToggle className="absolute right-16 top-4 z-20" />
       {/* Backdrop: soft colour glows over a faint grid */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute -left-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-sky-600/20 blur-3xl" />
@@ -115,10 +117,10 @@ export const AuthModal: React.FC = () => {
             </div>
           </div>
 
-          <h1 className="mt-8 text-3xl font-extrabold leading-tight tracking-tight text-slate-50 sm:text-4xl lg:text-5xl">
+          <h1 className="mt-8 text-balance text-3xl font-extrabold leading-tight tracking-tight text-slate-50 sm:text-4xl lg:text-5xl">
             {t('Build a car rental')}
             <span className="block bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-300 bg-clip-text text-transparent">
-              {t('empire across Jakarta.')}
+              {t('empire across Java Island.')}
             </span>
           </h1>
           <p className="mt-4 max-w-lg text-sm leading-relaxed text-slate-400 sm:text-base">
@@ -174,7 +176,7 @@ export const AuthModal: React.FC = () => {
               ))}
             </div>
 
-            <form onSubmit={submit} className="mt-5 space-y-4">
+            <form onSubmit={submit} className="mt-5">
               <label className="block text-xs font-medium text-slate-300">
                 {t('Username')}
                 <div className="relative mt-1.5">
@@ -193,59 +195,71 @@ export const AuthModal: React.FC = () => {
                 </div>
               </label>
 
-              <label className="block text-xs font-medium text-slate-300">
-                {t('Password')}
-                <div className="relative mt-1.5">
-                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                  <input
-                    className={`${fieldClass} pr-10`}
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    autoComplete={isRegister ? 'new-password' : 'current-password'}
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:text-slate-300"
-                    aria-label={showPassword ? t('Hide password') : t('Show password')}
-                    tabIndex={-1}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </label>
+              <div
+                inert={!showSecret}
+                className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
+                  showSecret ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                }`}
+              >
+                {/* -mx/px leaves room for the focus rings inside the clipped box */}
+                <div className="-mx-1 overflow-hidden px-1">
+                  <div className="space-y-4 pb-0.5 pt-4">
+                    <label className="block text-xs font-medium text-slate-300">
+                      {t('Password')}
+                      <div className="relative mt-1.5">
+                        <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                        <input
+                          className={`${fieldClass} pr-10`}
+                          type={showPassword ? 'text' : 'password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                          autoComplete={isRegister ? 'new-password' : 'current-password'}
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:text-slate-300"
+                          aria-label={showPassword ? t('Hide password') : t('Show password')}
+                          tabIndex={-1}
+                        >
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </label>
 
-              {isRegister && (
-                <label className="block text-xs font-medium text-slate-300">
-                  {t('Confirm password')}
-                  <div className="relative mt-1.5">
-                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                    <input
-                      className={fieldClass}
-                      type={showPassword ? 'text' : 'password'}
-                      value={confirm}
-                      onChange={(e) => setConfirm(e.target.value)}
-                      placeholder="••••••••"
-                      autoComplete="new-password"
-                      required
-                    />
+                    {isRegister && (
+                      <label className="block text-xs font-medium text-slate-300">
+                        {t('Confirm password')}
+                        <div className="relative mt-1.5">
+                          <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                          <input
+                            className={fieldClass}
+                            type={showPassword ? 'text' : 'password'}
+                            value={confirm}
+                            onChange={(e) => setConfirm(e.target.value)}
+                            placeholder="••••••••"
+                            autoComplete="new-password"
+                            required
+                          />
+                        </div>
+                      </label>
+                    )}
+
+                    {isRegister && (
+                      <p className="rounded-lg bg-slate-950/50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+                        {t('Username: 3–24 letters, digits,')}{' '}<span className="font-mono text-slate-400">_ . -</span>{t('. Password: at least 6 characters. Forgot it later? Ask the admin to reset it.')}
+                      </p>
+                    )}
                   </div>
-                </label>
-              )}
-
-              {isRegister && (
-                <p className="rounded-lg bg-slate-950/50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
-                  {t('Username: 3–24 letters, digits,')}{' '}<span className="font-mono text-slate-400">_ . -</span>{t('. Password: at least 6 characters. Forgot it later? Ask the admin to reset it.')}
-                </p>
-              )}
+                </div>
+              </div>
 
               {error && (
                 <p
                   role="alert"
-                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+                  className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
                 >
                   {t(error)}
                 </p>
@@ -254,7 +268,7 @@ export const AuthModal: React.FC = () => {
               <button
                 type="submit"
                 disabled={busy}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:from-sky-400 hover:to-indigo-500 focus:outline-none focus:ring-2 focus:ring-sky-400/50 disabled:cursor-wait disabled:opacity-70"
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:from-sky-400 hover:to-indigo-500 focus:outline-none focus:ring-2 focus:ring-sky-400/50 disabled:cursor-wait disabled:opacity-70"
               >
                 {busy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
