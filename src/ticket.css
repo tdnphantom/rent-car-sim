@@ -419,3 +419,13 @@
     animation: tear-fade 150ms linear forwards;
   }
 }
+
+/* The car drifts a little within its card as the card turns, for depth */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root[data-card-style='ticket'] .car-art > svg {
+    transition: transform 0.18s ease-out;
+  }
+  :root[data-card-style='ticket'] .stub-tilt:hover .car-art > svg {
+    transform: translateX(calc(var(--tilt-x, 0) * 5px)) scale(1.03);
+  }
+}

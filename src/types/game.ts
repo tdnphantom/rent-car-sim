@@ -78,6 +78,8 @@ export interface VehicleCatalogItem {
   trim: string;
   year: number;
   category: VehicleCategory;
+  /** The detailed body shape ("LMPV", "Coupe SUV"...). Only picks the drawing in 3D mode; no rule reads it */
+  bodyType?: string;
   subCategory?: VehicleSubCategory;
   /** Driven wheels ('fwd' when omitted). Only '4x4' counts as an off-road car in the rules */
   driveType?: DriveType;

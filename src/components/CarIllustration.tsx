@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { loadCarArt, peekCarArt } from '../utils/carArt';
+import { getCardStyle, subscribeCardStyle } from '../utils/cardStyle';
 import { getPaintColors } from '../engine/simulation';
 import { useGameStore } from '../store/useGameStore';
 import { brightness, DARK_PAINT_BELOW } from '../utils/paint';
@@ -201,6 +203,34 @@ const getOutline = (paintColor: string | undefined): { stroke: string; glow: str
   return { stroke: hex, glow: `drop-shadow(0 0 1.5px ${hex}66)` };
 };
 
+/** The 3D style's drawing from public/cars; `fallback` stands in when there is no file for this car */
+const VectorCar: React.FC<{ spec: VehicleCatalogItem; paintColor?: string; className: string; fallback: React.ReactElement }> = ({
+  spec,
+  paintColor,
+  className,
+  fallback,
+}) => {
+  const [, setArrived] = useState(0);
+  const art = peekCarArt(spec.id, spec.bodyType);
+  useEffect(() => {
+    if (art !== undefined) return;
+    let live = true;
+    void loadCarArt(spec.id, spec.bodyType).then(() => live && setArrived((n) => n + 1));
+    return () => {
+      live = false;
+    };
+  }, [art, spec.id, spec.bodyType]);
+
+  if (art === null) return fallback;
+  const { stroke, glow } = getOutline(paintColor);
+  return (
+    <div className={`rounded-lg border border-slate-800 px-3 py-1.5 ${className}`} style={{ backgroundColor: CANVAS }}>
+      {/* The box keeps its height while the file loads, so the card does not jump */}
+      <div className="car-art h-24 w-full" style={{ color: stroke, filter: glow }} dangerouslySetInnerHTML={{ __html: art ?? '' }} />
+    </div>
+  );
+};
+
 /** Decorative wireframe side view of a car. Hidden entirely when the "Car Visuals" preference is off. */
 export const CarIllustration: React.FC<{ spec: VehicleCatalogItem; paintColor?: string; className?: string }> = ({
   spec,
@@ -208,13 +238,14 @@ export const CarIllustration: React.FC<{ spec: VehicleCatalogItem; paintColor?: 
   className = '',
 }) => {
   const showCarImages = useGameStore((s) => s.showCarImages);
+  const ticket = useSyncExternalStore(subscribeCardStyle, getCardStyle) === 'ticket';
   if (!showCarImages) return null;
 
   const p = PROFILES[getShape(spec)];
   const wheelY = 50 - p.wheelR;
   const { stroke, glow } = getOutline(paintColor);
 
-  return (
+  const silhouette = (
     <div className={`flex justify-center rounded-lg border border-slate-800 px-3 py-1.5 ${className}`} style={{ backgroundColor: CANVAS }}>
       <svg viewBox="0 0 160 54" className="h-16 w-full max-w-[15rem]" aria-hidden="true" focusable="false">
         <line x1="4" y1="50.5" x2="156" y2="50.5" stroke="#475569" strokeOpacity="0.6" strokeWidth="1" />
@@ -240,4 +271,5 @@ export const CarIllustration: React.FC<{ spec: VehicleCatalogItem; paintColor?: 
       </svg>
     </div>
   );
+  return ticket ? <VectorCar spec={spec} paintColor={paintColor} className={className} fallback={silhouette} /> : silhouette;
 };
