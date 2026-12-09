@@ -178,6 +178,8 @@ export interface VipRentalInfo {
 }
 
 export interface ActiveRental {
+  /** Hours still being readied at the yard before the car leaves */
+  prepHoursLeft?: number;
   /** Special Charter: a strict, double-rate booking with a penalty if the contract is broken */
   isSpecialCharter?: boolean;
   /** Only units whose catalog list price is at least this qualify */
@@ -259,7 +261,53 @@ export interface ActiveRental {
 export type InsuranceType = 'tlo' | 'all_risk';
 export type FuelGradePolicy = 'ron90' | 'ron92';
 
+export type GarageArchetype = 'home_lot' | 'suburban_yard' | 'main_road_ruko' | 'cbd_hub' | 'industrial_depot';
+export type GarageAddon = 'fastCharger' | 'floodWall' | 'canopyCctv';
+export type OverflowMode = 'street' | 'mall';
+
+export interface OwnedGarage {
+  id: string;
+  archetype: GarageArchetype;
+  customName: string;
+  /** The city it stands in: the HQ city today, a branch city later */
+  cityId: string;
+  capacity: number;
+  ownership: 'leased' | 'owned';
+  /** 0 for the starter carport and for freehold property */
+  monthlyRent: number;
+  /** Freehold only: what the property was valued at when bought */
+  propertyValue: number;
+  /** Security deposit held on a lease */
+  deposit?: number;
+  rentDueDay?: number;
+  evicted?: boolean;
+  missedRentDays?: number;
+  /** Freehold only: the next PBB-P2 property tax */
+  pbbDueDay?: number;
+  pbbOverdue?: boolean;
+  addons: { fastCharger?: boolean; floodWall?: boolean; canopyCctv?: boolean };
+}
+
+/** What a car's parking spot does to it. Derived from the garages by syncGarages, never edited directly */
+export interface ParkingEffects {
+  /** Set when the car has no usable garage slot */
+  overflow?: OverflowMode;
+  archetype?: GarageArchetype;
+  cityId?: string;
+  idleWearMult: number;
+  floodSafe: boolean;
+  scamMult: number;
+  workshopMult: number;
+  freeCharging: boolean;
+  prepHours: number;
+  reputationMult: number;
+}
+
 export interface OwnedVehicle {
+  /** Missing = not placed yet (a new car); null = deliberately left outside */
+  garageId?: string | null;
+  overflowMode?: OverflowMode;
+  parking?: ParkingEffects;
   /** A gifted starter car: it has no resale value */
   isStarterGift?: boolean;
   uid: string;
@@ -494,6 +542,9 @@ export interface LedgerEntry {
     | 'loan_settlement'
     | 'insurance'
     | 'gift'
+    | 'rent'
+    | 'parking'
+    | 'property'
     | 'tax';
   description: string;
   amount: number;
@@ -701,6 +752,10 @@ export interface LegalCase {
 }
 
 export interface GameState {
+  /** Missing until the headquarters is chosen (or on a save from before garages) */
+  garages?: OwnedGarage[];
+  /** Overflow fees start after this day: a breather for saves from before garages */
+  parkingGraceUntilDay?: number;
   cash: number;
   reputation: number; // 0 to 100
   totalHoursElapsed: number;

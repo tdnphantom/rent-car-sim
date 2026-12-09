@@ -23,6 +23,20 @@ const idPhase = (phase: string): string =>
 
 const RULES: Rule[] = [
   // ── Ledger ──
+  [/^Garage rent: (.+)$/, (m, t) => `Sewa garasi: ${t(m[1])}`],
+  [/^Security deposit: (.+)$/, (m, t) => `Uang jaminan: ${t(m[1])}`],
+  [/^Deposit refund: (.+)$/, (m, t) => `Pengembalian jaminan: ${t(m[1])}`],
+  [/^Freehold purchase \(incl\. 5% BPHTB\): (.+)$/, (m, t) => `Pembelian hak milik (termasuk BPHTB 5%): ${t(m[1])}`],
+  [/^Property sold: (.+)$/, (m, t) => `Properti dijual: ${t(m[1])}`],
+  [/^PBB-P2 property tax: (.+)$/, (m, t) => `Pajak PBB-P2: ${t(m[1])}`],
+  [/^(Fast charger|Flood wall|Canopy & CCTV): (.+)$/, (m, t) => `${t(m[1])}: ${t(m[2])}`],
+  [/^Mall lot parking \((\d+) cars\)$/, (m) => `Parkir mal (${m[1]} mobil)`],
+  [/^Dishub fines for street parking \((\d+) cars\)$/, (m) => `Denda Dishub parkir liar (${m[1]} mobil)`],
+  [/^Rent arrears paid: (.+) is open again\.$/, (m, t) => `Tunggakan sewa lunas: ${t(m[1])} dibuka lagi.`],
+  [/^Evicted from (.+): the rent is unpaid\. Its cars are parked outside until the arrears are paid\.$/, (m, t) => `Digusur dari ${t(m[1])}: sewa belum dibayar. Mobilnya parkir di luar sampai tunggakan lunas.`],
+  [/^Not enough cash for the rent of (.+)\. Eviction follows after (\d+) days\.$/, (m, t) => `Kas tidak cukup untuk sewa ${t(m[1])}. Digusur setelah ${m[2]} hari.`],
+  [/^PBB-P2 property tax is due for (.+)\. Pay it in Property & Garages\.$/, (m, t) => `PBB-P2 ${t(m[1])} jatuh tempo. Bayar di Properti & Garasi.`],
+  [/^Flood water reached (\d+) parked cars and lowered their condition\.$/, (m) => `Banjir menjangkau ${m[1]} mobil parkir dan menurunkan kondisinya.`],
   [/^Cash purchase: (.+)$/, (m) => `Pembelian tunai: ${m[1]}`],
   [/^Refurbished purchase: (.+) from (.+)$/, (m) => `Pembelian rekondisi: ${m[1]} dari Pusat Rekondisi Bersertifikat`],
   [/^DP \((\d+)%\) refurbished · (.+?): (.+)$/, (m) => `DP (${m[1]}%) rekondisi · ${m[2]}: ${m[3]}`],

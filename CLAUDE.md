@@ -75,6 +75,10 @@
 - `src/engine/simulation.ts` — Tick-based simulation engine.
 - `src/components/` — Modular UI views (HUD, Dealership, Fleet, Dispatch, Finance, Map).
 
+## Tutorial
+- Do not update the Tutorial unless I asked you to, but you may remind me if we haven't updated the Tutorial after a long time
+
+
 ## Verification
 - Always verify TypeScript compilation with `npm run build` before finishing a task.
 

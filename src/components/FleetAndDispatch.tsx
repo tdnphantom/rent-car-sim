@@ -98,6 +98,10 @@ import { InreyenBadge } from './InreyenBadge';
 import { PowertrainBadge } from './PowertrainBadge';
 import { TierBadge } from './TierBadge';
 import { FlipCard } from './FlipCard';
+import { FleetGroups } from './FleetGroups';
+import { GarageFilters } from './GarageFilters';
+import { GaragesPanel } from './GaragesPanel';
+import { ParkingControls } from './ParkingControls';
 import { CardTelemetry } from './CardTelemetry';
 import { CarIllustration } from './CarIllustration';
 import { GarageToolbar } from './GarageToolbar';
@@ -166,14 +170,21 @@ export const FleetAndDispatch: React.FC = () => {
   const [selectedVehicleByReq, setSelectedVehicleByReq] = useState<Record<string, string>>({});
   const notify = (type: 'ok' | 'err', text: string) => showToast(type, text);
 
+  const garages = useGameStore((s) => s.garages);
+  const [garagesOpen, setGaragesOpen] = useState(false);
   // Big fleets get filters and a compact list; small ones keep the plain cards
   const toolbarVisible = fleet.length >= GARAGE_TOOLBAR_MIN_CARS;
-  const activePrefs = toolbarVisible ? prefs : DEFAULT_GARAGE_PREFS;
+  // A remembered garage that no longer exists (or an emptied overflow) falls back to everything
+  const garageFilter =
+    prefs.garage === 'overflow' ? (fleet.some((v) => v.parking?.overflow) ? 'overflow' : 'all') : garages?.some((g) => g.id === prefs.garage) ? prefs.garage : 'all';
+  // The garage pills and quick chips always apply; the rest of the toolbar only once it is on screen
+  const quick = prefs.status === 'all' || prefs.status === 'ready' || prefs.status === 'trip' || prefs.status === 'attention';
+  const activePrefs = { ...(toolbarVisible ? prefs : { ...DEFAULT_GARAGE_PREFS, status: quick ? prefs.status : 'all' }), garage: garageFilter };
   const view = toolbarVisible ? resolveView(prefs, fleet.length) : 'cards';
   const floodEvents = useGameStore((s) => s.marketEvents);
   const floodCity = useGameStore((s) => s.hqCityId);
   const livery = getLivery({ companyColor, legalEntity, marketEvents: floodEvents, hqCityId: floodCity });
-  const visibleFleet = toolbarVisible ? applyGaragePrefs(fleet, activePrefs) : fleet;
+  const visibleFleet = applyGaragePrefs(fleet, activePrefs);
 
   /** Idle vehicles that can take a request: exact class first, then free upgrades (smallest step up first) */
   const getEligibleVehicles = (req: RentalRequest): OwnedVehicle[] => {
@@ -362,6 +373,8 @@ export const FleetAndDispatch: React.FC = () => {
       />
 
 
+      <GaragesPanel open={garagesOpen} onClose={() => setGaragesOpen(false)} />
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* LEFT COLUMN: OWNED FLEET GARAGE */}
         <section className="space-y-3 lg:col-span-7">
@@ -386,6 +399,7 @@ export const FleetAndDispatch: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-3">
+              <GarageFilters prefs={activePrefs.garage === prefs.garage ? prefs : { ...prefs, garage: activePrefs.garage }} onChange={setPrefs} onManage={() => setGaragesOpen(true)} />
               {toolbarVisible && (
                 <GarageToolbar fleet={fleet} prefs={prefs} onChange={setPrefs} view={view} shown={visibleFleet.length} />
               )}
@@ -401,13 +415,13 @@ export const FleetAndDispatch: React.FC = () => {
                   </button>
                 </div>
               )}
-              {visibleFleet.map((vehicle, vehicleIndex) => {
+              <FleetGroups cars={visibleFleet} grouped={garageFilter === 'all'} render={(vehicle, vehicleIndex) => {
                 const spec = getCatalogItem(vehicle.catalogId);
                 if (!spec) return null;
                 if (view === 'compact' && !expanded.has(vehicle.uid)) {
                   return (
+                    <div key={vehicle.uid} className="space-y-1.5">
                     <CompactVehicleRow
-                      key={vehicle.uid}
                       vehicle={vehicle}
                       spec={spec}
                       companyColor={companyColor}
@@ -415,6 +429,8 @@ export const FleetAndDispatch: React.FC = () => {
                       dataTour={vehicleIndex === 0 ? 'fleet-card' : undefined}
                       onExpand={() => setExpanded((prev) => new Set(prev).add(vehicle.uid))}
                     />
+                    {vehicle.parking?.overflow && <ParkingControls vehicle={vehicle} className="px-1" />}
+                    </div>
                   );
                 }
 
@@ -609,6 +625,7 @@ export const FleetAndDispatch: React.FC = () => {
                       </span>
                     </div>
 
+                    <ParkingControls vehicle={vehicle} className="mt-3" />
                     {/* Condition & Fuel Gauges */}
                     <div className="mt-3 grid grid-cols-2 gap-4">
                       <div>
@@ -967,7 +984,7 @@ export const FleetAndDispatch: React.FC = () => {
                     )}
                   </FlipCard>
                 );
-              })}
+              }} />
             </div>
           )}
         </section>

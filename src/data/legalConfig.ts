@@ -1,4 +1,4 @@
-import type { LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype, VehicleCategory, StarterDifficulty } from '../types/game';
+import type { GarageAddon, GarageArchetype, LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype, VehicleCategory, StarterDifficulty } from '../types/game';
 
 export const DAYS_PER_YEAR = 360;
 export const DAYS_PER_PLATE_CYCLE = 1800; // 5 in-game years
@@ -416,3 +416,99 @@ export const REFURB = {
 /** Model years that count as an older generation, and what customers knock off their rate */
 export const OLDER_GEN_YEARS = { from: 2018, to: 2022 } as const;
 export const OLDER_GEN_RATE_CUT = 0.08;
+
+/* ── Garages and depots ── */
+export interface GarageArchetypeSpec {
+  label: string;
+  slots: number;
+  /** Monthly rent as a multiple of the city's UMP */
+  rentUmpMultiplier: number;
+  /** Open to the sky: parked cars age faster */
+  openAir?: boolean;
+  floodSafe?: boolean;
+  /** Hours to get a car ready before it leaves */
+  prepHours?: number;
+  /** Extra share of all bookings */
+  demandBonus?: number;
+  /** Extra share of Premium, Special and company bookings */
+  premiumDemandBonus?: number;
+  reputationBonus?: number;
+  /** Multiplier on in-house service and overhaul time */
+  workshopMult?: number;
+  /** Which legal entities may take it; everyone when missing */
+  entities?: LegalEntityType[];
+  perks: string[];
+}
+
+export const GARAGE_ARCHETYPES: Record<GarageArchetype, GarageArchetypeSpec> = {
+  home_lot: { label: 'Home Carport', slots: 3, rentUmpMultiplier: 0.5, perks: ['No bonuses', 'Low ground: floods reach parked cars'] },
+  suburban_yard: {
+    label: 'Suburban Open Yard',
+    slots: 6,
+    rentUmpMultiplier: 1.25,
+    openAir: true,
+    prepHours: 1,
+    perks: ['Open air: parked cars wear 15% faster', '+1h to get a car ready for each trip'],
+  },
+  main_road_ruko: {
+    label: 'Main-Road Ruko & Canopy',
+    slots: 8,
+    rentUmpMultiplier: 3,
+    demandBonus: 0.1,
+    reputationBonus: 0.1,
+    perks: ['+10% bookings', '+10% reputation from trips of cars kept here', 'Covered roof'],
+  },
+  cbd_hub: {
+    label: 'Airport / CBD Transit Hub',
+    slots: 10,
+    rentUmpMultiplier: 5.8,
+    floodSafe: true,
+    premiumDemandBonus: 0.15,
+    perks: ['+15% Premium, Special and company bookings', 'Elevated drainage: flood-proof'],
+  },
+  industrial_depot: {
+    label: 'Industrial Fleet Depot',
+    slots: 18,
+    rentUmpMultiplier: 6.8,
+    floodSafe: true,
+    workshopMult: 0.85,
+    entities: ['cv', 'pt'],
+    perks: ['15% faster in-house service and overhauls', 'Flood-proof', 'Room for commercial and 4x4 fleets', 'CV or PT only'],
+  },
+};
+
+export const GARAGE_ARCHETYPE_ORDER = Object.keys(GARAGE_ARCHETYPES) as GarageArchetype[];
+export const MAX_GARAGES: Record<LegalEntityType, number> = { personal: 1, cv: 3, pt: 8 };
+
+export const GARAGE_ADDONS: Record<GarageAddon, { label: string; price: number; effect: string }> = {
+  fastCharger: { label: 'Fast charger', price: 45_000_000, effect: 'Electric cars kept here charge for free' },
+  floodWall: { label: 'Flood wall', price: 30_000_000, effect: 'Makes this garage flood-proof' },
+  canopyCctv: { label: 'Canopy & CCTV', price: 20_000_000, effect: 'No open-air wear, and half the rental scam risk' },
+};
+
+export const GARAGE_DEPOSIT_MONTHS = 3;
+export const GARAGE_DEPOSIT_REFUND_SHARE = 0.8;
+export const GARAGE_FREEHOLD_RENT_MONTHS = 36;
+export const GARAGE_BPHTB_RATE = 0.05;
+export const GARAGE_PBB_RATE = 0.0025;
+export const GARAGE_SELL_SHARE = 0.85;
+export const GARAGE_EVICT_AFTER_DAYS = 3;
+
+/** Wear a parked car takes each day, before the multiplier of where it stands */
+export const IDLE_WEAR_PER_DAY = 0.2;
+export const OPEN_AIR_WEAR_MULT = 1.15;
+export const STREET_WEAR_MULT = 2;
+/** Condition lost per flood day by a low car parked where the water reaches */
+export const PARKED_FLOOD_DAMAGE = 6;
+
+export const MALL_LOT_DAILY_IDR = 100_000;
+export const MALL_LOT_DAILY_WITH_ROADSIDE_IDR = 60_000;
+export const STREET_FINE_DAILY_IDR = 150_000;
+export const STREET_FINE_DAILY_WITH_ROADSIDE_IDR = 75_000;
+export const STREET_FINE_LAWYER_LEVEL = 2;
+export const STREET_FINE_LAWYER_CUT = 0.3;
+export const STREET_SCAM_MULT = 2;
+export const STREET_SCAM_WITH_ROADSIDE_MULT = 1.25;
+export const CCTV_SCAM_MULT = 0.5;
+/** Days before overflow fees start on a save from before garages */
+export const PARKING_GRACE_DAYS = 7;

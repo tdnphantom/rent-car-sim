@@ -2,7 +2,7 @@ import { CLASS_RANK, getBookingClass, getCatalogItem } from '../engine/simulatio
 import type { BookingClass, OwnedVehicle } from '../types/game';
 
 /** What the player is looking at in the Garage list. Remembered between visits. */
-export type StatusFilter = 'all' | 'ready' | 'trip' | 'service' | 'lowfuel' | 'worn' | 'decision' | 'taxoverdue' | 'reserved';
+export type StatusFilter = 'all' | 'ready' | 'trip' | 'service' | 'lowfuel' | 'worn' | 'decision' | 'taxoverdue' | 'reserved' | 'attention';
 export type SortKey = 'default' | 'condition' | 'fuel' | 'class' | 'plate';
 export type ViewMode = 'auto' | 'cards' | 'compact';
 
@@ -13,9 +13,11 @@ export interface GaragePrefs {
   category: BookingClass | null;
   sort: SortKey;
   search: string;
+  /** 'all', 'overflow' or a garage id */
+  garage: string;
 }
 
-export const DEFAULT_GARAGE_PREFS: GaragePrefs = { view: 'auto', status: 'all', category: null, sort: 'default', search: '' };
+export const DEFAULT_GARAGE_PREFS: GaragePrefs = { view: 'auto', status: 'all', category: null, sort: 'default', search: '', garage: 'all' };
 
 /** The toolbar only appears once the fleet is big enough to need it */
 export const GARAGE_TOOLBAR_MIN_CARS = 4;
@@ -34,12 +36,13 @@ export function loadGaragePrefs(): GaragePrefs {
     const p = JSON.parse(raw) as Partial<GaragePrefs>;
     return {
       view: p.view === 'cards' || p.view === 'compact' ? p.view : 'auto',
-      status: (['all', 'ready', 'trip', 'service', 'lowfuel', 'worn', 'decision', 'taxoverdue', 'reserved'] as const).includes(p.status as StatusFilter)
+      status: (['all', 'ready', 'trip', 'service', 'lowfuel', 'worn', 'decision', 'taxoverdue', 'reserved', 'attention'] as const).includes(p.status as StatusFilter)
         ? (p.status as StatusFilter)
         : 'all',
       category: p.category && p.category in CLASS_RANK ? p.category : (p.category as string) === 'luxury' ? 'premium' : null,
       sort: (['default', 'condition', 'fuel', 'class', 'plate'] as const).includes(p.sort as SortKey) ? (p.sort as SortKey) : 'default',
       search: typeof p.search === 'string' ? p.search.slice(0, 40) : '',
+      garage: typeof p.garage === 'string' ? p.garage : 'all',
     };
   } catch {
     return DEFAULT_GARAGE_PREFS;
@@ -106,8 +109,13 @@ export function countFleet(fleet: OwnedVehicle[]): FleetCounts {
   return c;
 }
 
+/** Worn below 60%, tax unpaid, or left on the street */
+export const needsAttention = (v: OwnedVehicle): boolean =>
+  v.condition < 60 || v.taxOverdueSinceDay !== undefined || v.parking?.overflow === 'street';
+
 function matchesStatus(v: OwnedVehicle, status: StatusFilter): boolean {
   if (status === 'all') return true;
+  if (status === 'attention') return needsAttention(v);
   const f = getVehicleFlags(v);
   return {
     ready: f.ready,
@@ -128,6 +136,7 @@ export function applyGaragePrefs(fleet: OwnedVehicle[], prefs: GaragePrefs): Own
     const spec = getCatalogItem(v.catalogId);
     if (!spec) return false;
     if (!matchesStatus(v, prefs.status)) return false;
+    if (prefs.garage === 'overflow' ? !v.parking?.overflow : prefs.garage !== 'all' && (v.garageId !== prefs.garage || v.parking?.overflow)) return false;
     if (prefs.category && getBookingClass(spec) !== prefs.category) return false;
     if (q) {
       const hay = `${v.plateNumber} ${spec.brand} ${spec.model} ${spec.trim}`.toLowerCase();
