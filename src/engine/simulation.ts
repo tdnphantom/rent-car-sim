@@ -102,6 +102,29 @@ import {
   LEGAL_ENTITIES,
   PERSONAL_PROGRESSIVE_MULTIPLIERS,
   REMOTE_PLATE_TAX_SURCHARGE,
+  GARAGE_ARCHETYPES,
+  GARAGE_FREEHOLD_RENT_MONTHS,
+  GARAGE_BPHTB_RATE,
+  GARAGE_PBB_RATE,
+  GARAGE_EVICT_AFTER_DAYS,
+  IDLE_WEAR_PER_DAY,
+  OPEN_AIR_WEAR_MULT,
+  STREET_WEAR_MULT,
+  PARKED_FLOOD_DAMAGE,
+  MALL_LOT_DAILY_IDR,
+  MALL_LOT_DAILY_WITH_ROADSIDE_IDR,
+  STREET_FINE_DAILY_IDR,
+  STREET_FINE_DAILY_WITH_ROADSIDE_IDR,
+  STREET_FINE_LAWYER_LEVEL,
+  STREET_FINE_LAWYER_CUT,
+  STREET_SCAM_MULT,
+  STREET_SCAM_WITH_ROADSIDE_MULT,
+  CCTV_SCAM_MULT,
+  FAST_CHARGER_EV_DEMAND_BONUS,
+  FAST_CHARGER_EV_SERVICE_MULT,
+  DEPOT_SPECIALTY_SERVICE_MULT,
+  getGarageStreetPool,
+  PARKING_GRACE_DAYS,
   VEHICLE_MUTASI_FEE_IDR,
 } from '../data/legalConfig';
 import { getRouteInfo } from '../utils/routes';
@@ -113,6 +136,10 @@ import type {
   ReksadanaHolding,
   BookingClass,
   VehicleCategory,
+  GarageArchetype,
+  OwnedGarage,
+  OverflowMode,
+  ParkingEffects,
   VehicleSubCategory,
   EventFrequency,
   FuelGradePolicy,
@@ -848,13 +875,18 @@ export const createRentalRequest = (
   pendingRequests: RentalRequest[] = [],
   /** Set to build a Special Charter in this class instead of an ordinary booking */
   charterCategory?: BookingClass,
-  charterTheme?: CharterTheme
+  charterTheme?: CharterTheme,
+  /** An ordinary booking in exactly this class */
+  forcedClass?: BookingClass,
+  /** An ordinary booking that this model can serve */
+  forModel?: VehicleCatalogItem
 ): RentalRequest => {
+  if (forModel) forcedClass = getBookingClass(forModel);
   const city = getCity(cityId);
   const allHubs = hubsOf(cityId);
   // Rural/highland cities mix rough-road trips with ordinary town runs; the town runs avoid the mountain hubs
   // Charters are town and intercity work: never on rough roads
-  const ruralHighlandWanted = charterCategory ? false : city?.terrainType === 'rural_highland' ? Math.random() < RURAL_HIGHLAND_SHARE : null;
+  const ruralHighlandWanted = charterCategory || forcedClass ? false : city?.terrainType === 'rural_highland' ? Math.random() < RURAL_HIGHLAND_SHARE : null;
   const flatHubs = allHubs.filter((h) => !h.steep);
   const hubs = ruralHighlandWanted === false && flatHubs.length >= 2 ? flatHubs : allHubs;
   const catalog = NEW_CAR_CATALOG;
@@ -883,11 +915,11 @@ export const createRentalRequest = (
   // ...but a company with no 4x4 only sees the occasional teaser (one at a time), so nobody is locked out early
   const owns4x4 = fleet.some((v) => is4x4(getCatalogItem(v.catalogId)));
   const pending4x4 = pendingRequests.filter((r) => r.requires4x4).length;
-  const requires4x4 = wants4x4 && (owns4x4 || (pending4x4 === 0 && Math.random() < TEASER_4X4_CHANCE));
+  const requires4x4 = !forcedClass && wants4x4 && (owns4x4 || (pending4x4 === 0 && Math.random() < TEASER_4X4_CHANCE));
 
   let chosenCategory: BookingClass;
-  if (charterCategory) {
-    chosenCategory = charterCategory;
+  if (charterCategory || forcedClass) {
+    chosenCategory = (charterCategory ?? forcedClass)!;
   } else if (requires4x4) {
     chosenCategory = '4x4';
   } else if (isHighlandRoute) {
@@ -910,7 +942,7 @@ export const createRentalRequest = (
   const matchingModels = catalog.filter((c) =>
     charterCategory ? isCharterModel(c, charterCategory, charterTheme) : getBookingClass(c) === chosenCategory
   );
-  const referenceCar = pickRandom(matchingModels.length > 0 ? matchingModels : catalog);
+  const referenceCar = forModel ?? pickRandom(matchingModels.length > 0 ? matchingModels : catalog);
 
   const durationDays = randomBetween(1, 5);
   // Estimated: drive there and back on real roads + local driving while on hire
@@ -1125,7 +1157,8 @@ export const calculateRefuelQuote = (
     amount,
     unit: getEnergyUnit(spec),
     pricePerUnit,
-    cost: Math.round(amount * pricePerUnit),
+    // A garage fast charger runs on the house
+    cost: vehicle.parking?.freeCharging && spec.fuelType === 'Electric' ? 0 : Math.round(amount * pricePerUnit),
     fuelType: spec.fuelType,
     productName: useSubsidized && profile ? profile.name : `${FUEL_PRODUCT_NAME[spec.fuelType]}${policy === 'ron92' ? ' · RON 92+' : ''}`,
     tankCapacity,
@@ -1371,15 +1404,16 @@ export const getServiceQuote = (
   const priced = { ...vehicle, condition: effectiveCondition(vehicle) };
   const overhaul = Boolean(vehicle.fuelDamage);
   const extraHours = overhaul ? ENGINE_OVERHAUL_EXTRA_HOURS : 0;
-  const externalCost = Math.round(calculateRepairCost(priced, spec) * costMult * damageMult);
+  const garageMult = vehicle.parking?.serviceCostMult ?? 1;
+  const externalCost = Math.round(calculateRepairCost(priced, spec) * costMult * damageMult * garageMult);
   const externalHours = externalRepairHours(priced.condition) + extraHours;
   const baysUsed = fleet.filter((v) => v.status === 'maintenance' && v.maintenanceInHouse).length;
   const inHouse = level > 0 && baysUsed < tier.bays;
   return {
     overhaul,
     inHouse,
-    hours: inHouse ? inHouseRepairHours(priced.condition, level as 1 | 2 | 3) + extraHours : externalHours,
-    cost: inHouse ? Math.round(calculateRepairCost(priced, spec) * costMult * damageMult * tier.costMult) : externalCost,
+    hours: inHouse ? (inHouseRepairHours(priced.condition, level as 1 | 2 | 3) + extraHours) * (vehicle.parking?.workshopMult ?? 1) : externalHours,
+    cost: inHouse ? Math.round(calculateRepairCost(priced, spec) * costMult * damageMult * tier.costMult * garageMult) : externalCost,
     externalHours,
     externalCost,
     level,
@@ -1612,7 +1646,7 @@ export const getOverhaulQuote = (
   costMult = 1
 ): { cost: number; hours: number } => ({
   cost: getOverhaulCost(spec, tier, vehicle.overhaulCount ?? 0, mechanicLevel, costMult),
-  hours: OVERHAUL_TIERS[tier].hours,
+  hours: OVERHAUL_TIERS[tier].hours * (vehicle.parking?.workshopMult ?? 1),
 });
 
 /**
@@ -2010,6 +2044,7 @@ const phaseInSentence = (rental: ActiveRental): string => {
 export const describeRentalPhase = (rental: ActiveRental): string => {
   const [from, to] = rental.destinationLabel.split('→').map((x) => x.trim());
   if (rental.pendingEvent || (rental.stoppedHoursLeft ?? 0) > 0) return 'Stopped by the roadside';
+  if ((rental.prepHoursLeft ?? 0) > 0) return 'Getting ready at the yard';
   switch (rental.phase as RentalPhase | undefined) {
     case 'outbound':
       return `Driving to ${to ?? 'destination'}`;
@@ -2033,7 +2068,7 @@ export const estimateLegArrivalHour = (
   const kmLeft = Math.max(0, getLegTotalKm(rental) - (rental.legKmDone ?? 0));
   const freeFlow = rental.routeMin && rental.routeKm ? rental.routeKm / (rental.routeMin / 60) : 50;
   const speed = Math.max(5, freeFlow * getTrafficFactor(now, trafficMult) * speedMult);
-  return now + (rental.stoppedHoursLeft ?? 0) + kmLeft / speed;
+  return now + (rental.prepHoursLeft ?? 0) + (rental.stoppedHoursLeft ?? 0) + kmLeft / speed;
 };
 
 interface RentalStep {
@@ -2055,7 +2090,11 @@ const advanceRental = (
   let kmDriven = 0;
   let completed = false;
 
-  if ((r.stoppedHoursLeft ?? 0) > 0) {
+  if ((r.prepHoursLeft ?? 0) > 0) {
+    const left = roundToMinute((r.prepHoursLeft ?? 0) - deltaHours);
+    r.prepHoursLeft = left > 0 ? left : undefined;
+    r.currentSpeedKmh = 0;
+  } else if ((r.stoppedHoursLeft ?? 0) > 0) {
     // Roadside stoppage: no movement
     const left = roundToMinute((r.stoppedHoursLeft ?? 0) - deltaHours);
     r.stoppedHoursLeft = left > 0 ? left : undefined;
@@ -3209,7 +3248,7 @@ export const advanceTreasury = (
 };
 
 /** Which ledger lines count as revenue and operating cost for the PT's PPh Badan */
-const OPEX_CATEGORIES: LedgerEntry['category'][] = ['insurance', 'maintenance', 'fuel', 'trip_event', 'tax', 'legal', 'repaint', 'fine', 'payroll'];
+const OPEX_CATEGORIES: LedgerEntry['category'][] = ['insurance', 'maintenance', 'fuel', 'trip_event', 'tax', 'legal', 'repaint', 'fine', 'payroll', 'rent', 'parking'];
 const toDailyFinance = (entries: LedgerEntry[]): Map<number, DailyFinance> => {
   const byDay = new Map<number, DailyFinance>();
   for (const e of entries) {
@@ -3417,6 +3456,7 @@ export const assignVehicleToRequest = (
 ): OwnedVehicle[] =>
   fleet.map((v) => {
     if (v.uid !== vehicleUid) return v;
+    const prep = v.parking?.prepHours ?? 0;
     // A 4x4 on rough roads earns the terrain bonus
     const terrain = hasTerrainPerk(getCatalogItem(v.catalogId), request);
     const spec = getCatalogItem(v.catalogId);
@@ -3431,6 +3471,7 @@ export const assignVehicleToRequest = (
             ...(terrain ? { terrainBonus: true } : {}),
             ...(request.requires4x4 ? { requires4x4: true } : {}),
             startCondition: v.condition,
+            ...(prep > 0 ? { prepHoursLeft: prep, endsAtHour: roundToMinute(now + request.durationDays * HOURS_PER_DAY + prep) } : {}),
             ...(request.isHighlandRoute ? { highland: true } : {}),
             ...(livery.flooded && isFloodVulnerable(spec) ? { floodRisk: true } : {}),
             ...(request.isSpecialCharter
@@ -4247,7 +4288,244 @@ export const summarizeCashflow = (book: CashflowBook, currentDay: number, span: 
   };
 };
 
-export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameState => {
+/* ------------------------------------------------------------------ */
+/* Garages, depots and overflow parking                                */
+/* ------------------------------------------------------------------ */
+
+export const getGarageRent = (archetype: GarageArchetype, cityId: string | null | undefined): number =>
+  Math.round((getCityOrNeutral(cityId ?? null).ump * GARAGE_ARCHETYPES[archetype].rentUmpMultiplier) / 10_000) * 10_000;
+
+export const getFreeholdQuote = (archetype: GarageArchetype, cityId: string | null | undefined) => {
+  const propertyValue = getGarageRent(archetype, cityId) * GARAGE_FREEHOLD_RENT_MONTHS;
+  return { propertyValue, price: Math.round(propertyValue * (1 + GARAGE_BPHTB_RATE)) };
+};
+
+export const getGaragePbb = (garage: OwnedGarage): number => Math.round(garage.propertyValue * GARAGE_PBB_RATE);
+
+/** Where a car does its business: its garage's city, or the headquarters */
+export const getOperatingCityId = (vehicle: OwnedVehicle, hqCityId: string | null): string | null => vehicle.parking?.cityId ?? hqCityId;
+
+export const countGarageCars = (fleet: OwnedVehicle[], garageId: string): number => fleet.filter((v) => v.garageId === garageId).length;
+
+/** A road in this city that no other garage of yours is on; numbered only once the pool runs out */
+export const pickGarageStreet = (cityId: string, archetype: GarageArchetype, others: OwnedGarage[]): string => {
+  const taken = new Set(others.filter((g) => g.cityId === cityId).map((g) => g.street));
+  const pool = getGarageStreetPool(cityId, archetype);
+  for (let n = 1; ; n++) {
+    const free = pool.map((street) => (n === 1 ? street : `${street} No. ${n}`)).find((street) => !taken.has(street));
+    if (free) return free;
+  }
+};
+
+export const getGarageDefaultName = (archetype: GarageArchetype, street: string): string => `${GARAGE_ARCHETYPES[archetype].shortLabel} · ${street}`;
+
+/** Puts a garage on a road of the given city, rewriting its name unless the player chose one */
+export const placeGarage = (garage: OwnedGarage, cityId: string, others: OwnedGarage[]): OwnedGarage => {
+  const street = pickGarageStreet(cityId, garage.archetype, others);
+  return { ...garage, cityId, street, customName: garage.renamed ? garage.customName : getGarageDefaultName(garage.archetype, street) };
+};
+
+/** Gives garages from before street names a road; a typed name is kept */
+const addStreets = (garages: OwnedGarage[]): OwnedGarage[] => {
+  if (garages.every((g) => g.street)) return garages;
+  const done = garages.filter((g) => g.street);
+  return garages.map((g) => {
+    if (g.street) return g;
+    const label = GARAGE_ARCHETYPES[g.archetype].label;
+    const renamed = g.customName !== label && !(g.customName.startsWith(`${label} `) && /^\d+$/.test(g.customName.slice(label.length + 1)));
+    const placed = placeGarage({ ...g, renamed }, g.cityId, done);
+    done.push(placed);
+    return placed;
+  });
+};
+
+const createStarterShell = (cityId: string): OwnedGarage => ({
+  id: 'garage-starter',
+  archetype: 'home_lot',
+  customName: GARAGE_ARCHETYPES.home_lot.label,
+  cityId,
+  capacity: GARAGE_ARCHETYPES.home_lot.slots,
+  ownership: 'leased',
+  monthlyRent: 0,
+  propertyValue: 0,
+  addons: {},
+});
+
+export const createStarterGarage = (cityId: string): OwnedGarage => placeGarage(createStarterShell(cityId), cityId, []);
+
+/** The open slot that suits this car best; electric, Premium and Special cars go under cover first */
+export const findGarageSlot = (vehicle: OwnedVehicle, garages: OwnedGarage[], fleet: OwnedVehicle[]): OwnedGarage | undefined => {
+  const spec = getCatalogItem(vehicle.catalogId);
+  const open = garages.filter((g) => !g.evicted && countGarageCars(fleet, g.id) < g.capacity);
+  if (!spec || (spec.fuelType !== 'Electric' && getTier(spec) === 'standard')) return open[0];
+  const shelter = (g: OwnedGarage) => {
+    const a = GARAGE_ARCHETYPES[g.archetype];
+    return (a.floodSafe || g.addons.floodWall ? 2 : 0) + (!a.openAir || g.addons.canopyCctv ? 1 : 0);
+  };
+  return [...open].sort((a, b) => shelter(b) - shelter(a))[0];
+};
+
+const getParking = (vehicle: OwnedVehicle, garages: OwnedGarage[], roadside: boolean): ParkingEffects => {
+  const garage = garages.find((g) => g.id === vehicle.garageId && !g.evicted);
+  const neutral = { workshopMult: 1, freeCharging: false, serviceCostMult: 1, evDemandBonus: 0, prepHours: 0, reputationMult: 1 };
+  if (!garage) {
+    const mode = vehicle.overflowMode ?? 'street';
+    return mode === 'mall'
+      ? { ...neutral, overflow: mode, idleWearMult: 1, floodSafe: true, scamMult: 1 }
+      : { ...neutral, overflow: mode, idleWearMult: STREET_WEAR_MULT, floodSafe: false, scamMult: roadside ? STREET_SCAM_WITH_ROADSIDE_MULT : STREET_SCAM_MULT };
+  }
+  const a = GARAGE_ARCHETYPES[garage.archetype];
+  const spec = getCatalogItem(vehicle.catalogId);
+  const charged = Boolean(garage.addons.fastCharger) && spec?.fuelType === 'Electric';
+  const specialty = garage.archetype === 'industrial_depot' && (spec?.category === 'commercial' || is4x4(spec));
+  return {
+    serviceCostMult: (charged ? FAST_CHARGER_EV_SERVICE_MULT : 1) * (specialty ? DEPOT_SPECIALTY_SERVICE_MULT : 1),
+    evDemandBonus: charged ? FAST_CHARGER_EV_DEMAND_BONUS : 0,
+    archetype: garage.archetype,
+    cityId: garage.cityId,
+    idleWearMult: a.openAir && !garage.addons.canopyCctv ? OPEN_AIR_WEAR_MULT : 1,
+    floodSafe: Boolean(a.floodSafe || garage.addons.floodWall),
+    scamMult: garage.addons.canopyCctv ? CCTV_SCAM_MULT : 1,
+    workshopMult: a.workshopMult ?? 1,
+    freeCharging: Boolean(garage.addons.fastCharger),
+    prepHours: a.prepHours ?? 0,
+    reputationMult: 1 + (a.reputationBonus ?? 0),
+  };
+};
+
+const sameParking = (a: ParkingEffects | undefined, b: ParkingEffects) =>
+  Boolean(a) && (Object.keys(b) as Array<keyof ParkingEffects>).every((k) => a![k] === b[k]) && Object.keys(a!).length === Object.keys(b).length;
+
+type GarageSlice = Pick<GameState, 'garages' | 'fleet' | 'hqCityId' | 'upgrades' | 'totalHoursElapsed' | 'parkingGraceUntilDay'>;
+
+/**
+ * Keeps the garages and the fleet consistent: founds the starter carport, places new cars and refreshes
+ * each car's parking effects. Returns only what changed, or null.
+ */
+export const syncGarages = (state: GarageSlice): Partial<Pick<GameState, 'garages' | 'fleet' | 'parkingGraceUntilDay'>> | null => {
+  if (!state.hqCityId) return null;
+  const founding = state.garages === undefined;
+  const garages = state.garages ? addStreets(state.garages) : [createStarterGarage(state.hqCityId)];
+  const garagesChanged = founding || garages !== state.garages;
+  const roadside = (state.upgrades?.roadsideAssistanceLevel ?? 0) > 0;
+  const ids = new Set(garages.map((g) => g.id));
+  let changed = false;
+  const fleet: OwnedVehicle[] = [];
+  const unplaced = state.fleet.map((v) => (v.garageId && !ids.has(v.garageId) ? { ...v, garageId: null } : v));
+  unplaced.forEach((original, i) => {
+    let v = original;
+    // A save can never hold more cars than a garage has slots
+    if (v.garageId && countGarageCars(fleet, v.garageId) >= (garages.find((g) => g.id === v.garageId)?.capacity ?? 0)) v = { ...v, garageId: null };
+    if (v.garageId === undefined) v = { ...v, garageId: findGarageSlot(v, garages, [...fleet, ...unplaced.slice(i + 1)])?.id ?? null };
+    const parking = getParking(v, garages, roadside);
+    if (!sameParking(v.parking, parking)) v = { ...v, parking };
+    if (v !== state.fleet[i]) changed = true;
+    fleet.push(v);
+  });
+  if (!garagesChanged && !changed) return null;
+  return {
+    fleet,
+    ...(garagesChanged ? { garages } : {}),
+    ...(founding && state.fleet.length > 1 ? { parkingGraceUntilDay: getCurrentDay(state.totalHoursElapsed) + PARKING_GRACE_DAYS } : {}),
+  };
+};
+
+/** The daily overflow bill for one car, by where it is left */
+export const getOverflowDailyFee = (mode: OverflowMode, upgrades: Partial<UpgradesState>): number => {
+  const roadside = (upgrades.roadsideAssistanceLevel ?? 0) > 0;
+  if (mode === 'mall') return roadside ? MALL_LOT_DAILY_WITH_ROADSIDE_IDR : MALL_LOT_DAILY_IDR;
+  const fine = roadside ? STREET_FINE_DAILY_WITH_ROADSIDE_IDR : STREET_FINE_DAILY_IDR;
+  return (upgrades.lawyerLevel ?? 0) >= STREET_FINE_LAWYER_LEVEL ? Math.round(fine * (1 - STREET_FINE_LAWYER_CUT)) : fine;
+};
+
+interface GarageDay {
+  cash: number;
+  garages: OwnedGarage[];
+  fleet: OwnedVehicle[];
+  ledger: LedgerEntry[];
+  notes: string[];
+}
+
+/** One new day for the property side: rent, eviction, property tax, overflow fees and parked-car wear */
+export const advanceGarageDay = (input: {
+  cash: number;
+  garages: OwnedGarage[];
+  fleet: OwnedVehicle[];
+  upgrades: UpgradesState;
+  currentDay: number;
+  days: number;
+  graceUntilDay: number | undefined;
+  flooded: boolean;
+  financeDesk: boolean;
+}): GarageDay => {
+  const { upgrades, currentDay, days } = input;
+  const out: GarageDay = { cash: input.cash, garages: [], fleet: input.fleet, ledger: [], notes: [] };
+  const pay = (id: string, category: LedgerEntry['category'], description: string, amount: number) => {
+    out.cash -= amount;
+    out.ledger.push({ id: `led-${id}-${currentDay}-${Math.random().toString(36).slice(2, 6)}`, day: currentDay, type: 'expense', category, description, amount });
+  };
+
+  out.garages = input.garages.map((garage) => {
+    let g = garage;
+    if (g.ownership === 'leased' && g.monthlyRent > 0 && currentDay >= (g.rentDueDay ?? Infinity)) {
+      if (out.cash >= g.monthlyRent) {
+        pay(`rent-${g.id}`, 'rent', `Garage rent: ${g.customName}`, g.monthlyRent);
+        if (g.evicted) out.notes.push(`Rent arrears paid: ${g.customName} is open again.`);
+        // After arrears the next month runs from today
+        g = { ...g, rentDueDay: g.missedRentDays ? currentDay + DAYS_PER_MONTH : g.rentDueDay! + DAYS_PER_MONTH, missedRentDays: 0, evicted: false };
+      } else {
+        const missed = (g.missedRentDays ?? 0) + days;
+        if (!g.evicted && missed >= GARAGE_EVICT_AFTER_DAYS) {
+          out.notes.push(`Evicted from ${g.customName}: the rent is unpaid. Its cars are parked outside until the arrears are paid.`);
+        } else if (!g.missedRentDays) {
+          out.notes.push(`Not enough cash for the rent of ${g.customName}. Eviction follows after ${GARAGE_EVICT_AFTER_DAYS} days.`);
+        }
+        g = { ...g, missedRentDays: missed, evicted: g.evicted || missed >= GARAGE_EVICT_AFTER_DAYS };
+      }
+    }
+    if (g.ownership === 'owned' && currentDay >= (g.pbbDueDay ?? Infinity)) {
+      const tax = getGaragePbb(g);
+      if (input.financeDesk && out.cash >= tax) {
+        pay(`pbb-${g.id}`, 'tax', `PBB-P2 property tax: ${g.customName}`, tax);
+        g = { ...g, pbbDueDay: g.pbbDueDay! + DAYS_PER_YEAR, pbbOverdue: false };
+      } else if (!g.pbbOverdue) {
+        out.notes.push(`PBB-P2 property tax is due for ${g.customName}. Pay it in Property & Garages.`);
+        g = { ...g, pbbOverdue: true };
+      }
+    }
+    return g;
+  });
+
+  // Rent and eviction decide who still has a roof before the day's parking is charged
+  out.fleet = syncGarages({ garages: out.garages, fleet: out.fleet, hqCityId: out.garages[0]?.cityId ?? 'none', upgrades, totalHoursElapsed: 0, parkingGraceUntilDay: undefined })?.fleet ?? out.fleet;
+
+  if (currentDay > (input.graceUntilDay ?? 0)) {
+    for (const mode of ['mall', 'street'] as const) {
+      // A car out on a trip is not parked anywhere
+      const cars = out.fleet.filter((v) => v.parking?.overflow === mode && v.status !== 'rented').length;
+      if (cars === 0) continue;
+      const amount = cars * days * getOverflowDailyFee(mode, upgrades);
+      pay(`park-${mode}`, mode === 'mall' ? 'parking' : 'fine', mode === 'mall' ? `Mall lot parking (${cars} cars)` : `Dishub fines for street parking (${cars} cars)`, amount);
+    }
+  }
+
+  const drowned: string[] = [];
+  out.fleet = out.fleet.map((v) => {
+    if (v.status !== 'idle' || !v.parking) return v;
+    let wear = IDLE_WEAR_PER_DAY * v.parking.idleWearMult * days;
+    if (input.flooded && !v.parking.floodSafe && !isFloodImmune(getCatalogItem(v.catalogId)) && !isUnderMercyFloor(out.cash)) {
+      wear += PARKED_FLOOD_DAMAGE * days;
+      drowned.push(v.plateNumber);
+    }
+    return { ...v, condition: Number(Math.max(Math.min(v.condition, 5), v.condition - wear).toFixed(2)) };
+  });
+  if (drowned.length > 0) out.notes.push(`Flood water reached ${drowned.length} parked cars and lowered their condition.`);
+  return out;
+};
+
+export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameState => {
+  const synced = syncGarages(input);
+  const state: GameState = synced ? { ...input, ...synced } : input;
   const prevHours = state.totalHoursElapsed;
   const nextHours = roundToMinute(prevHours + deltaHours);
   const prevDay = getCurrentDay(prevHours);
@@ -4482,7 +4760,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
       if (step.completed) {
         const vip = rental.vip;
         // The renter who never brings it back: no rent, and the car has to be hunted down
-        if (!isUnderMercyFloor(cash) && !trip.repairDue && !rental.charterBreached && Math.random() < getScamChance(spec, rental)) {
+        if (!isUnderMercyFloor(cash) && !trip.repairDue && !rental.charterBreached && Math.random() < getScamChance(spec, rental) * (vehicle.parking?.scamMult ?? 1)) {
           const pawned = pawnVehicle(vehicle, spec, rental.customerName, upg);
           preNotes.push(pawned.notice);
           incidentNeedsAttention = true;
@@ -4497,7 +4775,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
         if (rental.isCharityMission) {
           // Unpaid, but the whole country notices: a large reputation gain, no ledger income
           const viral = rental.charityRewardType === 'viral_csr';
-          const gain = viral ? VIRAL_CSR_REPUTATION_TOPUP : getCharityReputationGain(spec, rental.charityTier ?? 'regional');
+          const gain = Number(((viral ? VIRAL_CSR_REPUTATION_TOPUP : getCharityReputationGain(spec, rental.charityTier ?? 'regional')) * (vehicle.parking?.reputationMult ?? 1)).toFixed(2));
           reputation = Math.min(100, Number((reputation + gain).toFixed(2)));
           if (viral) {
             viralBoostUntilDay = currentDay + VIRAL_BOOST_DAYS;
@@ -4524,7 +4802,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
           );
         } else if (vip) {
           cash += rental.payout;
-          reputation = Math.min(100, Number((reputation + VIP_SUCCESS_REPUTATION).toFixed(2)));
+          reputation = Math.min(100, Number((reputation + VIP_SUCCESS_REPUTATION * (vehicle.parking?.reputationMult ?? 1)).toFixed(2)));
           newLedgerEntries.push({
             id: `led-${Date.now()}-${vehicle.uid}`,
             day: currentDay,
@@ -4536,7 +4814,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
           preNotes.push(`VIP job done: ${vip.title}. Paid Rp ${rental.payout.toLocaleString('id-ID')}, +${VIP_SUCCESS_REPUTATION} reputation.`);
         } else {
           cash += rental.payout;
-          reputation = Math.min(100, Number((reputation + (rental.isSpecialCharter ? CHARTER_SUCCESS_REPUTATION : 0.6)).toFixed(2)));
+          reputation = Math.min(100, Number((reputation + (rental.isSpecialCharter ? CHARTER_SUCCESS_REPUTATION : 0.6) * (vehicle.parking?.reputationMult ?? 1)).toFixed(2)));
 
           newLedgerEntries.push({
             id: `led-${Date.now()}-${vehicle.uid}`,
@@ -5008,6 +5286,28 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
   }
   crashRecoveries = [...crashRecoveries, ...newRecoveries];
 
+  // 1h. Garages: rent, eviction, property tax, overflow parking and wear on parked cars
+  let garages = state.garages;
+  if (garages && currentDay > prevDay) {
+    const property = advanceGarageDay({
+      cash,
+      garages,
+      fleet: updatedFleet,
+      upgrades: upg,
+      currentDay,
+      days: currentDay - prevDay,
+      graceUntilDay: state.parkingGraceUntilDay,
+      flooded: isFloodActive(state.marketEvents, hqCityId),
+      financeDesk: isFinanceDeskActive(state),
+    });
+    cash = property.cash;
+    garages = property.garages;
+    updatedFleet = property.fleet;
+    newLedgerEntries.push(...property.ledger);
+    for (const n of property.notes) note(n);
+    if (property.notes.length > 0) newEventSpawned = true;
+  }
+
   // 2. Process Monthly Loan Installments when crossing a new in-game day
   let updatedLoans: VehicleLoan[] = carriedLoans;
   if (currentDay > prevDay && carriedLoans.length > 0) {
@@ -5134,6 +5434,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
       loans: updatedLoans,
       cashLoans: updatedCashLoans,
       fleet: updatedFleet,
+      garageRent: (garages ?? []).reduce((sum, g) => sum + (g.ownership === 'leased' ? g.monthlyRent : 0), 0),
       entity,
       hqCityId,
       reputation,
@@ -5207,7 +5508,12 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
   const demandByHour =
     hour < 6 ? 0.15 : hour < 9 ? 1.0 : hour < 17 ? 1.3 : hour < 21 ? 0.9 : 0.4;
   const viralActive = isViralBoostActive(viralBoostUntilDay, currentDay);
+  // A ruko on the main road or a hub only helps while cars are actually kept there
+  const inUse = [...new Set(updatedFleet.flatMap((v) => (v.parking?.archetype ? [v.parking.archetype] : [])))].map((a) => GARAGE_ARCHETYPES[a]);
+  const garageDemandMult = 1 + Math.max(0, ...inUse.map((a) => a.demandBonus ?? 0));
+  const premiumBonus = Math.max(0, ...inUse.map((a) => a.premiumDemandBonus ?? 0));
   const spawnPerHour =
+    garageDemandMult *
     (0.28 + (reputation / 100) * 0.25) * demandByHour * market.demandMult * (viralActive ? VIRAL_DEMAND_MULT : 1) * (isScandalActive(state.scandalUntilDay, currentDay) ? SCANDAL_DEMAND_MULT : 1);
 
   if (
@@ -5223,6 +5529,29 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
         viralActive,
         activeRequests
       )
+    );
+  }
+
+  // The transit hub brings extra Premium and Special customers
+  if (premiumBonus > 0 && activeRequests.length < maxQueueSize && Math.random() < perStep(spawnPerHour * premiumBonus, deltaHours)) {
+    const owned = updatedFleet.flatMap((v) => {
+      const sp = getCatalogItem(v.catalogId);
+      return sp && getTier(sp) !== 'standard' ? [getTier(sp) as BookingClass] : [];
+    });
+    activeRequests.push(
+      createRentalRequest(updatedFleet, reputation, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, owned.length > 0 ? pickRandom(owned) : 'premium')
+    );
+  }
+
+  // Cars on a fast charger draw extra bookings, in proportion to their share of the fleet
+  const charged = updatedFleet.filter((v) => (v.parking?.evDemandBonus ?? 0) > 0);
+  if (
+    charged.length > 0 &&
+    activeRequests.length < maxQueueSize &&
+    Math.random() < perStep((spawnPerHour * FAST_CHARGER_EV_DEMAND_BONUS * charged.length) / updatedFleet.length, deltaHours)
+  ) {
+    activeRequests.push(
+      createRentalRequest(updatedFleet, reputation, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, undefined, getCatalogItem(pickRandom(charged).catalogId))
     );
   }
 
@@ -5283,6 +5612,7 @@ export const advanceSimulationTick = (state: GameState, deltaHours = 1): GameSta
     refurbRefreshAtHour,
     speed: newEventSpawned && state.autoPauseOnEvents ? 0 : state.speed,
     fleet: dispatched.fleet,
+    garages,
     requests: dispatched.requests,
     loans: updatedLoans,
     upgrades: { ...upg, activeUtilityDispatches: utilityDispatches, mechanicNextPayDay },
@@ -5395,6 +5725,8 @@ export const getPtComplianceMults = (manager: HiredFinancialManager | null | und
     : { overhead: PT_MANUAL_BOOKKEEPING_MULT, pph: PT_MANUAL_BOOKKEEPING_MULT };
 
 interface FinancialRoundInput {
+  /** Monthly rent of all leased garages */
+  garageRent: number;
   manager: HiredFinancialManager | null;
   officeLevel: number;
   autoInvest: boolean;
@@ -5430,7 +5762,7 @@ const getUpcomingBills = (s: FinancialRoundInput, manager: HiredFinancialManager
     s.upgrades.inHouseMechanicLevel > 0 && s.upgrades.mechanicNextPayDay <= until ? MECHANIC_TIERS[s.upgrades.inHouseMechanicLevel].monthlySalary : 0;
   const sinceHire = s.currentDay - manager.hiredDay;
   const ownPay = Math.floor((sinceHire + FM_SHIELD_DAYS) / FM_PAY_CYCLE_DAYS) > Math.floor(sinceHire / FM_PAY_CYCLE_DAYS) ? getFinancialManagerSalary(manager, s.hqCityId) : 0;
-  return loans + taxes + pt + mechanic + ownPay;
+  return loans + taxes + pt + mechanic + ownPay + s.garageRent;
 };
 
 /** Bills that come round every month */
@@ -5440,6 +5772,7 @@ const getMonthlyBills = (s: FinancialRoundInput, manager: HiredFinancialManager)
     ? Math.round((PT_MONTHLY_BASE_OVERHEAD_IDR + Math.max(0, s.fleet.length - 10) * PT_MONTHLY_PER_UNIT_OVERHEAD_IDR) * getPtComplianceMults(manager).overhead)
     : 0) +
   (s.upgrades.inHouseMechanicLevel > 0 ? MECHANIC_TIERS[s.upgrades.inHouseMechanicLevel].monthlySalary : 0) +
+  s.garageRent +
   getFinancialManagerSalary(manager, s.hqCityId);
 
 /** One new day with (or after) a Financial Manager. Pure apart from Math.random. */

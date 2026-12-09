@@ -1,11 +1,27 @@
 import {
-  DAYS_PER_YEAR, REFURB, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, AUTO_HALF_OVERHAUL_RANGE, getPowertrainType, meetsPowertrainRule } from '../data/legalConfig';
+  DAYS_PER_YEAR, REFURB, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, AUTO_HALF_OVERHAUL_RANGE, getPowertrainType, meetsPowertrainRule,
+  GARAGE_ADDONS,
+  GARAGE_ARCHETYPES,
+  GARAGE_DEPOSIT_MONTHS,
+  GARAGE_DEPOSIT_REFUND_SHARE,
+  GARAGE_SELL_SHARE,
+  MAX_GARAGES,
+} from '../data/legalConfig';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { DAYS_PER_PLATE_CYCLE, DEFAULT_STARTER, STARTER_PRESETS, DEPOSITO_EARLY_BREAK_PENALTY, getActivePemutihan, INVESTMENT_TIERS, LEGAL_ENTITIES } from '../data/legalConfig';
 import {
   advanceFinancialManager,
   advanceSimulationTick,
+  countGarageCars,
+  findGarageSlot,
+  getFreeholdQuote,
+  getGaragePbb,
+  getGarageRent,
+  getGarageDefaultName,
+  pickGarageStreet,
+  placeGarage,
+  syncGarages,
   calculateMonthlyInstallment,
   calculateLoanPayoff,
   calculateRefuelQuote,
@@ -127,6 +143,10 @@ import {
 } from '../engine/simulation';
 import { CHEAT_CASH, resetMoneyCheats, useCheatStore } from './useCheatStore';
 import type {
+  GarageAddon,
+  GarageArchetype,
+  OwnedGarage,
+  OverflowMode,
   StarterDifficulty,
   PushedEvent,
   DailyFinance,
@@ -158,7 +178,7 @@ import type {
 
 export const INITIAL_CASH_IDR = STARTER_PRESETS[DEFAULT_STARTER].cash;
 
-interface ActionResult {
+export interface ActionResult {
   ok: boolean;
   error?: string;
 }
@@ -371,6 +391,17 @@ interface GameActions {
   exportSaveJson: () => string;
   importSaveJson: (rawJson: string) => ActionResult;
   resetGame: () => void;
+  leaseGarage: (archetype: GarageArchetype, customName?: string) => ActionResult;
+  terminateGarageLease: (garageId: string) => ActionResult;
+  buyFreeholdGarage: (garageIdOrArchetype: string, customName?: string) => ActionResult;
+  sellGarage: (garageId: string) => ActionResult;
+  payGaragePbb: (garageId: string) => ActionResult;
+  installGarageAddon: (garageId: string, addon: GarageAddon) => ActionResult;
+  assignVehicleToGarage: (vehicleUid: string, garageId: string | null) => ActionResult;
+  setVehicleOverflowMode: (vehicleUid: string, mode: OverflowMode) => void;
+  setAllOverflowMode: (mode: OverflowMode) => void;
+  /** Returns how many cars found a slot */
+  autoAssignAllUnassigned: () => number;
   /** Borrows a bank's full working-capital limit (one loan per bank at a time, banks you qualify for) */
   takeWorkingCapitalLoan: (bankId: string, tenorMonths: 12 | 24 | 36) => ActionResult;
   /** Settles one loan now: what is still owed plus a 2% early-settlement fee */
@@ -703,6 +734,72 @@ function sanitizeUpgrades(raw: unknown): UpgradesState {
   };
 }
 
+/** A property deal: the money, the ledger line and the new garage list together */
+const propertyDeal = (state: GameState, garages: OwnedGarage[], amount: number, category: 'rent' | 'property' | 'tax', description: string) => {
+  const day = getCurrentDay(state.totalHoursElapsed);
+  return {
+    garages,
+    cash: state.cash - amount,
+    ledger: amount === 0 ? state.ledger : [
+      {
+        id: `led-${day}-${Math.random().toString(36).slice(2, 8)}`,
+        day,
+        type: amount > 0 ? 'expense' : 'income',
+        category,
+        description,
+        amount: Math.abs(amount),
+      } satisfies LedgerEntry,
+      ...state.ledger,
+    ].slice(0, 200),
+  };
+};
+
+/** Cars of a garage that is going away move to open slots elsewhere, otherwise outside */
+const rehouse = (fleet: OwnedVehicle[], goneId: string, remaining: OwnedGarage[]): OwnedVehicle[] => {
+  let next = fleet;
+  for (const car of fleet.filter((v) => v.garageId === goneId)) {
+    const slot = findGarageSlot(car, remaining, next.filter((v) => v.uid !== car.uid));
+    next = next.map((v) => (v.uid === car.uid ? { ...v, garageId: slot?.id ?? null } : v));
+  }
+  return next;
+};
+
+/** A brand new garage on a free road, under the player's name if they typed one */
+const newGarage = (
+  archetype: GarageArchetype,
+  customName: string | undefined,
+  cityId: string,
+  garages: OwnedGarage[]
+): Pick<OwnedGarage, 'id' | 'archetype' | 'customName' | 'street' | 'renamed' | 'cityId' | 'capacity' | 'addons'> => {
+  const typed = customName?.trim().slice(0, 30);
+  const street = pickGarageStreet(cityId, archetype, garages);
+  return {
+    id: `garage-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    archetype,
+    customName: typed || getGarageDefaultName(archetype, street),
+    street,
+    renamed: Boolean(typed),
+    cityId,
+    capacity: GARAGE_ARCHETYPES[archetype].slots,
+    addons: {},
+  };
+};
+
+/** Why another garage of this kind cannot be taken, or null */
+const newGarageError = (state: GameState, archetype: GarageArchetype): string | null => {
+  if (!state.hqCityId) return 'Choose a headquarters first.';
+  const allowed = GARAGE_ARCHETYPES[archetype].entities;
+  if (allowed && !allowed.includes(state.legalEntity)) return 'This property needs a CV or PT.';
+  if ((state.garages?.length ?? 0) >= MAX_GARAGES[state.legalEntity]) return 'Your legal entity cannot hold more garages. Upgrade it, or give one up first.';
+  return null;
+};
+
+function sanitizeGarages(raw: unknown): OwnedGarage[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return (raw as OwnedGarage[]).filter((g) => g && typeof g.id === 'string' && g.archetype in GARAGE_ARCHETYPES && typeof g.cityId === 'string')
+    .map((g) => ({ ...g, addons: g.addons ?? {}, monthlyRent: Number(g.monthlyRent) || 0, propertyValue: Number(g.propertyValue) || 0, capacity: GARAGE_ARCHETYPES[g.archetype].slots }));
+}
+
 function createInitialState(): GameState {
   return {
     cash: INITIAL_CASH_IDR,
@@ -716,6 +813,8 @@ function createInitialState(): GameState {
     usedListings: Array.from({ length: 5 }, () => createUsedListing(8)),
     refurbListings: createRefurbStock(8),
     refurbRefreshAtHour: 8 + REFURB.refreshDays * 24,
+    garages: undefined,
+    parkingGraceUntilDay: undefined,
     fleet: [],
     requests: [],
     loans: [],
@@ -799,6 +898,134 @@ export const useGameStore = create<GameStore>()(
         const state = get();
         if (state.speed === 0) return;
         set(cheatAwareTick(state, hoursStep));
+      },
+
+      leaseGarage: (archetype, customName) => {
+        const state = get();
+        const error = newGarageError(state, archetype);
+        if (error) return { ok: false, error };
+        const rent = getGarageRent(archetype, state.hqCityId);
+        const deposit = rent * GARAGE_DEPOSIT_MONTHS;
+        if (state.cash < deposit) return { ok: false, error: 'Not enough cash for the security deposit.' };
+        const garages = state.garages ?? [];
+        const garage: OwnedGarage = {
+          ...newGarage(archetype, customName, state.hqCityId!, garages),
+          ownership: 'leased',
+          monthlyRent: rent,
+          propertyValue: 0,
+          deposit,
+          rentDueDay: getCurrentDay(state.totalHoursElapsed) + 30,
+          addons: {},
+        };
+        set(propertyDeal(state, [...garages, garage], deposit, 'property', `Security deposit: ${garage.customName}`));
+        return { ok: true };
+      },
+
+      terminateGarageLease: (garageId) => {
+        const state = get();
+        const garage = state.garages?.find((g) => g.id === garageId);
+        if (!garage || garage.ownership !== 'leased') return { ok: false, error: 'No lease to end.' };
+        const remaining = state.garages!.filter((g) => g.id !== garageId);
+        // An evicted tenant forfeits the deposit to the arrears
+        const refund = garage.evicted ? 0 : Math.round((garage.deposit ?? 0) * GARAGE_DEPOSIT_REFUND_SHARE);
+        set({ ...propertyDeal(state, remaining, -refund, 'property', `Deposit refund: ${garage.customName}`), fleet: rehouse(state.fleet, garageId, remaining) });
+        return { ok: true };
+      },
+
+      buyFreeholdGarage: (garageIdOrArchetype, customName) => {
+        const state = get();
+        if (state.legalEntity !== 'pt') return { ok: false, error: 'Freehold property (SHM/HGB) needs a PT.' };
+        const garages = state.garages ?? [];
+        const existing = garages.find((g) => g.id === garageIdOrArchetype);
+        if (existing?.ownership === 'owned') return { ok: false, error: 'You already own this property.' };
+        if (existing?.evicted) return { ok: false, error: 'Pay the rent arrears first.' };
+        const archetype = existing?.archetype ?? (garageIdOrArchetype as GarageArchetype);
+        if (!(archetype in GARAGE_ARCHETYPES)) return { ok: false, error: 'Unknown property.' };
+        const error = existing ? null : newGarageError(state, archetype);
+        if (error) return { ok: false, error };
+        const cityId = existing?.cityId ?? state.hqCityId!;
+        const { price, propertyValue } = getFreeholdQuote(archetype, cityId);
+        // Buying the place you rent hands the whole deposit back
+        const cost = price - (existing?.deposit ?? 0);
+        if (state.cash < cost) return { ok: false, error: 'Not enough cash to buy this property.' };
+        const garage: OwnedGarage = {
+          ...(existing ?? newGarage(archetype, customName, cityId, garages)),
+          ownership: 'owned',
+          monthlyRent: 0,
+          propertyValue,
+          deposit: 0,
+          rentDueDay: undefined,
+          missedRentDays: 0,
+          pbbDueDay: getCurrentDay(state.totalHoursElapsed) + DAYS_PER_YEAR,
+          pbbOverdue: false,
+        };
+        const next = existing ? garages.map((g) => (g.id === garage.id ? garage : g)) : [...garages, garage];
+        set(propertyDeal(state, next, cost, 'property', `Freehold purchase (incl. 5% BPHTB): ${garage.customName}`));
+        return { ok: true };
+      },
+
+      sellGarage: (garageId) => {
+        const state = get();
+        const garage = state.garages?.find((g) => g.id === garageId);
+        if (!garage || garage.ownership !== 'owned') return { ok: false, error: 'No property to sell.' };
+        const remaining = state.garages!.filter((g) => g.id !== garageId);
+        const proceeds = Math.round(garage.propertyValue * GARAGE_SELL_SHARE) - (garage.pbbOverdue ? getGaragePbb(garage) : 0);
+        set({ ...propertyDeal(state, remaining, -proceeds, 'property', `Property sold: ${garage.customName}`), fleet: rehouse(state.fleet, garageId, remaining) });
+        return { ok: true };
+      },
+
+      payGaragePbb: (garageId) => {
+        const state = get();
+        const garage = state.garages?.find((g) => g.id === garageId);
+        if (!garage?.pbbOverdue) return { ok: false, error: 'No property tax is due.' };
+        const tax = getGaragePbb(garage);
+        if (state.cash < tax) return { ok: false, error: 'Not enough cash.' };
+        const next = state.garages!.map((g) => (g.id === garageId ? { ...g, pbbOverdue: false, pbbDueDay: (g.pbbDueDay ?? 0) + DAYS_PER_YEAR } : g));
+        set(propertyDeal(state, next, tax, 'tax', `PBB-P2 property tax: ${garage.customName}`));
+        return { ok: true };
+      },
+
+      installGarageAddon: (garageId, addon) => {
+        const state = get();
+        const garage = state.garages?.find((g) => g.id === garageId);
+        if (!garage || garage.ownership !== 'owned') return { ok: false, error: 'Add-ons need a freehold property.' };
+        if (garage.addons[addon]) return { ok: false, error: 'Already installed.' };
+        if (garage.pbbOverdue) return { ok: false, error: 'Pay the property tax first.' };
+        const { price, label } = GARAGE_ADDONS[addon];
+        if (state.cash < price) return { ok: false, error: 'Not enough cash.' };
+        const next = state.garages!.map((g) => (g.id === garageId ? { ...g, addons: { ...g.addons, [addon]: true } } : g));
+        set(propertyDeal(state, next, price, 'property', `${label}: ${garage.customName}`));
+        return { ok: true };
+      },
+
+      assignVehicleToGarage: (vehicleUid, garageId) => {
+        const state = get();
+        if (garageId !== null) {
+          const garage = state.garages?.find((g) => g.id === garageId);
+          if (!garage) return { ok: false, error: 'Unknown garage.' };
+          if (garage.evicted) return { ok: false, error: 'You are evicted from this garage until the arrears are paid.' };
+          if (countGarageCars(state.fleet.filter((v) => v.uid !== vehicleUid), garageId) >= garage.capacity) return { ok: false, error: 'That garage is full.' };
+        }
+        set({ fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, garageId } : v)) });
+        return { ok: true };
+      },
+
+      setVehicleOverflowMode: (vehicleUid, mode) => set((state) => ({ fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, overflowMode: mode } : v)) })),
+
+      setAllOverflowMode: (mode) => set((state) => ({ fleet: state.fleet.map((v) => (v.parking?.overflow ? { ...v, overflowMode: mode } : v)) })),
+
+      autoAssignAllUnassigned: () => {
+        const state = get();
+        let fleet = state.fleet;
+        let moved = 0;
+        for (const car of state.fleet.filter((v) => v.parking?.overflow)) {
+          const slot = findGarageSlot(car, state.garages ?? [], fleet.filter((v) => v.uid !== car.uid));
+          if (!slot) continue;
+          fleet = fleet.map((v) => (v.uid === car.uid ? { ...v, garageId: slot.id } : v));
+          moved++;
+        }
+        if (moved) set({ fleet });
+        return moved;
       },
 
       buyVehicleCash: (catalogId) => {
@@ -995,6 +1222,11 @@ export const useGameStore = create<GameStore>()(
         set({
           cash: state.cash - cost,
           hqCityId: city.id,
+          // No branches yet, so the garages move too; a lease is repriced to the new city's UMP
+          garages: state.garages?.reduce<OwnedGarage[]>(
+            (moved, g) => [...moved, placeGarage({ ...g, monthlyRent: g.monthlyRent > 0 ? getGarageRent(g.archetype, city.id) : 0 }, city.id, moved)],
+            []
+          ),
           // Keeping the old plates leaves each car's registered city and plate exactly as they were
           fleet: immediateMutasi
             ? state.fleet.map((v) => ({
@@ -2681,6 +2913,7 @@ export const useGameStore = create<GameStore>()(
           loans: state.loans,
           cashLoans: state.cashLoans,
           fleet: state.fleet,
+          garageRent: (state.garages ?? []).reduce((sum, g) => sum + (g.ownership === 'leased' ? g.monthlyRent : 0), 0),
           entity: state.legalEntity,
           hqCityId: state.hqCityId,
           reputation: state.reputation,
@@ -2768,6 +3001,8 @@ export const useGameStore = create<GameStore>()(
           usedListings,
           refurbListings,
           refurbRefreshAtHour,
+          garages,
+          parkingGraceUntilDay,
           fleet,
           requests,
           loans,
@@ -2824,6 +3059,8 @@ export const useGameStore = create<GameStore>()(
             usedListings,
             refurbListings,
             refurbRefreshAtHour,
+            garages,
+            parkingGraceUntilDay,
             fleet,
             requests,
             loans,
@@ -2897,6 +3134,8 @@ export const useGameStore = create<GameStore>()(
             usedListings: Array.isArray(parsed.usedListings) ? parsed.usedListings : [],
             refurbListings: Array.isArray(parsed.refurbListings) ? parsed.refurbListings : [],
             refurbRefreshAtHour: Array.isArray(parsed.refurbListings) ? parsed.refurbRefreshAtHour : undefined,
+            garages: sanitizeGarages(parsed.garages),
+            parkingGraceUntilDay: Number.isFinite(parsed.parkingGraceUntilDay) ? parsed.parkingGraceUntilDay : undefined,
             fleet: parsed.fleet.map(migrateOverhaulFields),
             requests: Array.isArray(parsed.requests) ? migrateRequests(parsed.requests) : [],
             loans: Array.isArray(parsed.loans) ? parsed.loans : [],
@@ -3055,6 +3294,7 @@ export const useGameStore = create<GameStore>()(
           ...saved,
           speed: isMergedSpeed(saved.speed) ? 4 : (saved.speed ?? current.speed),
           upgrades: sanitizeUpgrades(saved.upgrades),
+          garages: sanitizeGarages(saved.garages),
           fleet: Array.isArray(saved.fleet) ? saved.fleet.map(migrateOverhaulFields) : current.fleet,
           requests: Array.isArray(saved.requests) ? migrateRequests(saved.requests) : [],
           activityLog: Array.isArray(saved.activityLog) ? saved.activityLog : [],
@@ -3095,6 +3335,8 @@ export const useGameStore = create<GameStore>()(
         usedListings: state.usedListings,
         refurbListings: state.refurbListings,
         refurbRefreshAtHour: state.refurbRefreshAtHour,
+        garages: state.garages,
+        parkingGraceUntilDay: state.parkingGraceUntilDay,
         fleet: state.fleet,
         requests: state.requests,
         loans: state.loans,
@@ -3153,6 +3395,16 @@ useGameStore.subscribe((state, prev) => {
   const added = state.ledger.filter((e) => !known.has(e));
   if (added.length) useGameStore.setState({ cashflow: recordCashflow(prev.cashflow, added, getCurrentDay(state.totalHoursElapsed)) });
 });
+
+/* Any change to the fleet or garages (a purchase, a loaded save, a new HQ) places cars and refreshes their parking */
+const keepGaragesInStep = () => {
+  const patch = syncGarages(useGameStore.getState());
+  if (patch) useGameStore.setState(patch);
+};
+useGameStore.subscribe((state, prev) => {
+  if (state.fleet !== prev.fleet || state.garages !== prev.garages || state.hqCityId !== prev.hqCityId || state.upgrades !== prev.upgrades) keepGaragesInStep();
+});
+keepGaragesInStep();
 
 /* Money cheats wrap every player action, so no price or cash check needs to know about them */
 const CHEAT_UNWRAPPED = /^(cheat|tick$|getSaleQuote$|exportSaveJson$|resetGame$)/;

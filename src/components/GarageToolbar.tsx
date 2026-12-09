@@ -52,13 +52,7 @@ export const GarageToolbar: React.FC<GarageToolbarProps> = ({ fleet, prefs, onCh
   return (
     <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3" role="search" aria-label={t('Filter your fleet')}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <button onClick={() => set({ status: 'all' })} aria-pressed={prefs.status === 'all'} className={chip(prefs.status === 'all')}>
-          {t('All')} <span className="opacity-80">{fleet.length}</span>
-        </button>
-        {statusChip('ready', t('Ready'), counts.ready)}
-        {statusChip('trip', t('On trip'), counts.trip)}
         {statusChip('service', t('In service'), counts.service)}
-        <span className="mx-1 hidden h-4 w-px bg-slate-700 sm:inline-block" aria-hidden="true" />
         {statusChip('decision', t('Needs a decision'), counts.decision, 'rose', true)}
         {statusChip('taxoverdue', t('Tax overdue'), counts.taxOverdue, 'rose', true)}
         {statusChip('lowfuel', t('Low fuel'), counts.lowFuel, 'amber', true)}
