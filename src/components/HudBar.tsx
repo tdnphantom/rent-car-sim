@@ -55,6 +55,7 @@ import { useSpeedMerge } from './useSpeedMerge';
 import { CheatBanner } from './CheatBanner';
 import { ConfirmModal } from './ConfirmModal';
 import { InfoTip } from './InfoTip';
+import { ReputationBreakdown } from './ReputationBreakdown';
 import { SettingsModal } from './SettingsModal';
 
 const iconBtn =
@@ -351,18 +352,20 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
               <p className="truncate text-[10px] font-medium text-slate-300">
                 <NoTranslate>{formatGameDate(totalHoursElapsed)}</NoTranslate>
               </p>
-              <p className="truncate text-[10px] text-slate-400">
+              <div className="truncate text-[10px] text-slate-400">
+                <ReputationBreakdown className="inline-block align-baseline">
                 <span data-tour="hud-reputation" title={t('Reputation')}>
                   <Award className="mr-0.5 inline h-3 w-3 align-[-2px] text-amber-400" />
                   <NoTranslate>{Math.round(reputation)}%</NoTranslate>
                 </span>
+                </ReputationBreakdown>
                 {' · '}
                 <span className="font-mono tabular-nums text-slate-300">{formatClockTime(totalHoursElapsed)}</span>
                 {' · '}
                 <span className={isRushHour ? 'font-bold text-rose-300' : ''} title={isRushHour ? t('Rush hour') : undefined}>
                   {t('· Day').replace('·', '').trim()} <NoTranslate>{currentDay}</NoTranslate>
                 </span>
-              </p>
+              </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <div data-tour="hud-speed" className="flex items-center gap-1" role="group" aria-label={t('Game speed')}>
@@ -435,6 +438,7 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
                 </div>
               </div>
 
+              <ReputationBreakdown>
               <div data-tour="hud-reputation" className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5">
                 <Award className="h-4 w-4 text-amber-400" />
                 <div>
@@ -448,6 +452,7 @@ export const HudBar: React.FC<{ onOpenHelp?: () => void }> = ({ onOpenHelp }) =>
                   </p>
                 </div>
               </div>
+              </ReputationBreakdown>
 
               {/* In-Game Clock & Speed Toggles */}
               <div data-tour="hud-speed" className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5">

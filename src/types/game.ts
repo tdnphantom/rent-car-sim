@@ -78,6 +78,8 @@ export interface VehicleCatalogItem {
   trim: string;
   year: number;
   category: VehicleCategory;
+  /** Overrides for what the body type implies for a commercial vehicle (payload, zoning, legal tier...) */
+  commercial?: Partial<CommercialSpec>;
   /** The detailed body shape ("LMPV", "Coupe SUV"...). Only picks the drawing in 3D mode; no rule reads it */
   bodyType?: string;
   subCategory?: VehicleSubCategory;
@@ -178,6 +180,10 @@ export interface VipRentalInfo {
 }
 
 export interface ActiveRental {
+  /** B2B freight trip: heavier wear and fuel, paid and judged on the B2B score */
+  commercial?: CommercialJob & { enclosed: boolean };
+  /** Rain caught uncovered cargo on this trip */
+  cargoSoaked?: boolean;
   /** Hours still being readied at the yard before the car leaves */
   prepHoursLeft?: number;
   /** Special Charter: a strict, double-rate booking with a penalty if the contract is broken */
@@ -310,7 +316,37 @@ export interface ParkingEffects {
   reputationMult: number;
 }
 
+/** What a commercial vehicle can carry and where it may be kept (derived from its bodyType, see getCommercialSpec) */
+export type CommercialClass = 'light_commercial' | 'medium_commercial' | 'heavy_commercial';
+export interface CommercialSpec {
+  class: CommercialClass;
+  payloadKg: number;
+  /** Cargo under a roof: rain does not spoil it */
+  enclosed: boolean;
+  coldChain?: boolean;
+  /** Rugged enough for survey and mine work */
+  surveyCapable?: boolean;
+  /** Garage kinds that take it; missing = any */
+  allowedGarages?: GarageArchetype[];
+  /** The smallest legal entity allowed to own it */
+  minEntity: LegalEntityType;
+}
+export type CommercialThemeId = 'market' | 'courier' | 'coldchain' | 'survey' | 'intercity';
+/** A B2B freight booking (Sewa Niaga) */
+export interface CommercialJob {
+  theme: CommercialThemeId;
+  /** English title, translated where shown */
+  title: string;
+  cargoKg: number;
+}
+/** Uji KIR roadworthiness of a commercial vehicle */
+export type KirStatus = 'ok' | 'due' | 'overdue';
+
 export interface OwnedVehicle {
+  /** Game day the Uji KIR runs out (commercial vehicles only) */
+  kirDueDay?: number;
+  /** Derived from kirDueDay each tick: due within 14 days, or already overdue */
+  kirStatus?: KirStatus;
   /** Missing = not placed yet (a new car); null = deliberately left outside */
   garageId?: string | null;
   overflowMode?: OverflowMode;
@@ -423,6 +459,8 @@ export interface UsedCarListing {
 
 /** Incoming customer rental offer */
 export interface RentalRequest {
+  /** B2B freight booking (Sewa Niaga): only vehicles that suit the cargo can take it */
+  commercial?: CommercialJob;
   /** The client only accepts this kind of drivetrain */
   powertrainRule?: PowertrainRule;
   /** Name of the green occasion behind a Special Charter */
@@ -764,7 +802,14 @@ export interface GameState {
   /** Overflow fees start after this day: a breather for saves from before garages */
   parkingGraceUntilDay?: number;
   cash: number;
-  reputation: number; // 0 to 100
+  /** Overall reputation, 0 to 100: a blend of B2C and B2B (see getOverallReputation). Banks and prestige read this */
+  reputation: number;
+  /** Retail passenger rentals: 0 to 100 */
+  b2cReputation: number;
+  /** Corporate and commercial-vehicle work: 0 to 100 */
+  b2bReputation: number;
+  b2cTripsCompleted: number;
+  b2bTripsCompleted: number;
   totalHoursElapsed: number;
   speed: GameSpeed;
   /** Pause the clock automatically when a trip event needs a decision */

@@ -1,5 +1,13 @@
 import {
   DAYS_PER_YEAR, REFURB, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, AUTO_HALF_OVERHAUL_RANGE, getPowertrainType, meetsPowertrainRule,
+  ENTITY_SHORT,
+  KIR_COMPLIANCE_REPUTATION,
+  KIR_INTERVAL_DAYS,
+  KIR_RENEW_WINDOW_DAYS,
+  entityMeets,
+  garageAccepts,
+  getCommercialSpec,
+  getKirFee,
   GARAGE_ADDONS,
   GARAGE_ARCHETYPES,
   GARAGE_DEPOSIT_MONTHS,
@@ -13,6 +21,13 @@ import { DAYS_PER_PLATE_CYCLE, DEFAULT_STARTER, STARTER_PRESETS, DEPOSITO_EARLY_
 import {
   advanceFinancialManager,
   advanceSimulationTick,
+  getKirStatus,
+  applyReputation,
+  B2B_START_REPUTATION,
+  B2C_START_REPUTATION,
+  getReputationBook,
+  reputationFields,
+  shiftReputation,
   countGarageCars,
   findGarageSlot,
   getFreeholdQuote,
@@ -400,6 +415,8 @@ interface GameActions {
   assignVehicleToGarage: (vehicleUid: string, garageId: string | null) => ActionResult;
   setVehicleOverflowMode: (vehicleUid: string, mode: OverflowMode) => void;
   setAllOverflowMode: (mode: OverflowMode) => void;
+  /** Renews a commercial vehicle's Uji KIR for another 180 days */
+  renewVehicleKir: (vehicleUid: string) => ActionResult;
   /** Returns how many cars found a slot */
   autoAssignAllUnassigned: () => number;
   /** Borrows a bank's full working-capital limit (one loan per bank at a time, banks you qualify for) */
@@ -502,7 +519,10 @@ function migrateOverhaulFields(vehicle: OwnedVehicle): OwnedVehicle {
 
 /** Turns a used car listing into a garage unit, carrying over its wear and history */
 /** Why another car can't be bought under the current legal entity, or null */
-function fleetCapError(state: GameState): string | null {
+function fleetCapError(state: GameState, catalog?: VehicleCatalogItem): string | null {
+  // Reefers, open beds and big boxes need a registered company
+  const need = getCommercialSpec(catalog)?.minEntity;
+  if (need && !entityMeets(state.legalEntity, need)) return `${catalog?.brand} ${catalog?.model} is a commercial truck: it needs a ${ENTITY_SHORT[need]} or higher. Upgrade in the Upgrades tab.`;
   if (canAddVehicle(state.fleet.length, state.legalEntity)) return null;
   const spec = LEGAL_ENTITIES[state.legalEntity];
   const next = spec.nextTier ? LEGAL_ENTITIES[spec.nextTier].label : null;
@@ -794,6 +814,20 @@ const newGarageError = (state: GameState, archetype: GarageArchetype): string | 
   return null;
 };
 
+/** Reputation from a save: a save from before the split keeps all of it in B2C, so the overall stays exactly the same */
+function sanitizeReputation(raw: Record<string, unknown>) {
+  const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : fallback);
+  const trips = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  const legacy = num(raw.reputation, B2C_START_REPUTATION);
+  return {
+    reputation: legacy,
+    b2cReputation: num(raw.b2cReputation, legacy),
+    b2bReputation: num(raw.b2bReputation, B2B_START_REPUTATION),
+    b2cTripsCompleted: trips(raw.b2cTripsCompleted),
+    b2bTripsCompleted: trips(raw.b2bTripsCompleted),
+  };
+}
+
 function sanitizeGarages(raw: unknown): OwnedGarage[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   return (raw as OwnedGarage[]).filter((g) => g && typeof g.id === 'string' && g.archetype in GARAGE_ARCHETYPES && typeof g.cityId === 'string')
@@ -803,7 +837,11 @@ function sanitizeGarages(raw: unknown): OwnedGarage[] | undefined {
 function createInitialState(): GameState {
   return {
     cash: INITIAL_CASH_IDR,
-    reputation: 50,
+    reputation: B2C_START_REPUTATION,
+    b2cReputation: B2C_START_REPUTATION,
+    b2bReputation: B2B_START_REPUTATION,
+    b2cTripsCompleted: 0,
+    b2bTripsCompleted: 0,
     totalHoursElapsed: 8, // Start at Day 1, 08:00
     speed: 1,
     autoPauseOnEvents: true,
@@ -998,12 +1036,39 @@ export const useGameStore = create<GameStore>()(
         return { ok: true };
       },
 
+      renewVehicleKir: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        const spec = getCatalogItem(vehicle?.catalogId ?? '');
+        if (!vehicle || !spec || !getCommercialSpec(spec) || vehicle.kirDueDay === undefined) return { ok: false, error: 'This vehicle does not need a KIR.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const overdue = day > vehicle.kirDueDay;
+        if (!overdue && vehicle.kirDueDay - day > KIR_RENEW_WINDOW_DAYS) return { ok: false, error: `The KIR can be renewed in the last ${KIR_RENEW_WINDOW_DAYS} days before it expires.` };
+        const fee = getKirFee(spec);
+        if (state.cash < fee) return { ok: false, error: 'Not enough cash for the KIR test.' };
+        const due = (overdue ? day : vehicle.kirDueDay) + KIR_INTERVAL_DAYS;
+        set({
+          cash: state.cash - fee,
+          // Renewing before it lapses earns B2B goodwill
+          ...(overdue ? {} : applyReputation(state, 'b2b', KIR_COMPLIANCE_REPUTATION)),
+          fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, kirDueDay: due, kirStatus: getKirStatus(due, day) } : v)),
+          ledger: [
+            { id: `led-kir-${day}-${vehicleUid}`, day, type: 'expense', category: 'tax', description: `Uji KIR: ${spec.brand} ${spec.model} (${vehicle.plateNumber})`, amount: fee } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
       assignVehicleToGarage: (vehicleUid, garageId) => {
         const state = get();
         if (garageId !== null) {
           const garage = state.garages?.find((g) => g.id === garageId);
           if (!garage) return { ok: false, error: 'Unknown garage.' };
           if (garage.evicted) return { ok: false, error: 'You are evicted from this garage until the arrears are paid.' };
+          if (!garageAccepts(getCatalogItem(state.fleet.find((v) => v.uid === vehicleUid)?.catalogId ?? ''), garage.archetype)) {
+            return { ok: false, error: 'Zoning: this truck is not allowed in that kind of garage.' };
+          }
           if (countGarageCars(state.fleet.filter((v) => v.uid !== vehicleUid), garageId) >= garage.capacity) return { ok: false, error: 'That garage is full.' };
         }
         set({ fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, garageId } : v)) });
@@ -1033,7 +1098,7 @@ export const useGameStore = create<GameStore>()(
         const catalog = getCatalogItem(catalogId);
         if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
         if (catalog.usedOnly) return { ok: false, error: 'This model is no longer sold new. Look for it in the used market.' };
-        const capError = fleetCapError(state);
+        const capError = fleetCapError(state, catalog);
         if (capError) return { ok: false, error: capError };
         if (state.cash < catalog.buyPrice) {
           return { ok: false, error: 'Insufficient cash for full purchase.' };
@@ -1081,7 +1146,7 @@ export const useGameStore = create<GameStore>()(
         const catalog = getCatalogItem(catalogId);
         if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
         if (catalog.usedOnly) return { ok: false, error: 'This model is no longer sold new. Look for it in the used market.' };
-        const capError = fleetCapError(state);
+        const capError = fleetCapError(state, catalog);
         if (capError) return { ok: false, error: capError };
         if (isScandalActive(state.scandalUntilDay, getCurrentDay(state.totalHoursElapsed))) {
           return { ok: false, error: 'Credit frozen during the Public Scandal: banks will not approve new financing.' };
@@ -1467,7 +1532,7 @@ export const useGameStore = create<GameStore>()(
         const found = findListing([...state.usedListings, ...(state.refurbListings ?? [])], listingId);
         if (!found) return { ok: false, error: 'This car has already been sold.' };
         const { listing, catalog } = found;
-        const capError = fleetCapError(state);
+        const capError = fleetCapError(state, catalog);
         if (capError) return { ok: false, error: capError };
         const currentDay = getCurrentDay(state.totalHoursElapsed);
         const paint = resprayOnDelivery(respray, listing, catalog, state.companyColor, currentDay);
@@ -1502,7 +1567,7 @@ export const useGameStore = create<GameStore>()(
         const found = findListing([...state.usedListings, ...(state.refurbListings ?? [])], listingId);
         if (!found) return { ok: false, error: 'This car has already been sold.' };
         const { listing, catalog } = found;
-        const capError = fleetCapError(state);
+        const capError = fleetCapError(state, catalog);
         if (capError) return { ok: false, error: capError };
         if (isScandalActive(state.scandalUntilDay, getCurrentDay(state.totalHoursElapsed))) {
           return { ok: false, error: 'Credit frozen during the Public Scandal: banks will not approve new financing.' };
@@ -1595,6 +1660,8 @@ export const useGameStore = create<GameStore>()(
           return { ok: false, error: 'Special Charters only accept cars in your fleet colour. Respray it first.' };
         }
         if (!canFulfillRequest(vehicle, request, getLivery(state))) {
+          if (vehicle.kirStatus === 'overdue') return { ok: false, error: 'Its Uji KIR has expired. Renew the KIR before sending it out.' };
+          if (request.commercial) return { ok: false, error: 'This freight booking needs a suitable truck with enough payload (and a cold box for cold-chain).' };
           if (request.powertrainRule && !meetsPowertrainRule(catalog, request.powertrainRule)) {
             return { ok: false, error: request.powertrainRule === 'ev' ? 'This client only accepts a fully electric car.' : 'This client only accepts a hybrid or electric car.' };
           }
@@ -1857,20 +1924,20 @@ export const useGameStore = create<GameStore>()(
           { id: mkId(), day, type: 'expense', category: 'legal', description: 'Backdoor PR / consulting fee', amount: cost },
         ];
         let cash = state.cash - cost;
-        let reputation = state.reputation;
+        let rep = getReputationBook(state);
         let scandalUntilDay = state.scandalUntilDay;
         if (caught) {
           const fine = BRIBE_FINE[entity];
           cash -= fine;
-          reputation = Math.max(0, reputation - BRIBE_REPUTATION_SWING);
+          rep = shiftReputation(rep, 'both', -BRIBE_REPUTATION_SWING);
           scandalUntilDay = day + SCANDAL_DAYS;
           entries.unshift({ id: mkId(), day, type: 'expense', category: 'fine', description: 'Regulatory fine: bribe exposed', amount: fine });
         } else {
-          reputation = Math.min(100, reputation + BRIBE_REPUTATION_SWING);
+          rep = shiftReputation(rep, 'both', BRIBE_REPUTATION_SWING);
         }
         set({
           cash,
-          reputation,
+          ...reputationFields(rep),
           scandalUntilDay,
           lastBribeDay: day,
           ledger: [...entries, ...state.ledger].slice(0, 200),
@@ -1909,7 +1976,7 @@ export const useGameStore = create<GameStore>()(
         const booking = state.vipBookings.find((b) => b.id === bookingId);
         if (!booking) return { ok: false, error: 'This offer is no longer available.' };
         if (booking.status !== 'announced') return { ok: false, error: 'You already accepted this job.' };
-        if (state.reputation < VIP_MIN_REPUTATION) {
+        if (state.b2cReputation < VIP_MIN_REPUTATION) {
           return { ok: false, error: `VIP jobs need ${VIP_MIN_REPUTATION}% reputation or more.` };
         }
         set({
@@ -1973,7 +2040,7 @@ export const useGameStore = create<GameStore>()(
         if (!res.ok) return { ok: false, error: res.error };
         set({
           cash: res.state.cash,
-          reputation: res.state.reputation,
+          ...reputationFields(getReputationBook(res.state)),
           legalCases: res.state.legalCases,
           ledger: res.state.ledger,
           activityLog: res.state.activityLog,
@@ -2793,7 +2860,8 @@ export const useGameStore = create<GameStore>()(
 
       cheatSetReputation: (value) => {
         if (!Number.isFinite(value)) return;
-        set({ reputation: Math.min(100, Math.max(0, Math.round(value))) });
+        const v = Math.min(100, Math.max(0, Math.round(value)));
+        set(reputationFields({ ...getReputationBook(get()), b2c: v, b2b: v }));
       },
 
       cheatAdvanceTime: (hours) => {
@@ -2809,7 +2877,7 @@ export const useGameStore = create<GameStore>()(
       cheatSpawnRequests: (count) => {
         const state = get();
         const fresh = Array.from({ length: Math.min(20, Math.max(1, Math.round(count))) }, () =>
-          createRentalRequest(state.fleet, state.reputation, 1, state.hqCityId, false, state.requests)
+          createRentalRequest(state.fleet, state.b2cReputation, 1, state.hqCityId, false, state.requests)
         );
         set({ requests: [...fresh, ...state.requests] });
       },
@@ -2883,7 +2951,7 @@ export const useGameStore = create<GameStore>()(
 
       cheatSpawnSpecialCharter: (flavour) => {
         const state = get();
-        set({ requests: [createSpecialCharterRequest(state.fleet, state.reputation, 1, state.hqCityId, state.totalHoursElapsed, flavour), ...state.requests] });
+        set({ requests: [createSpecialCharterRequest(state.fleet, state.b2cReputation, 1, state.hqCityId, state.totalHoursElapsed, flavour), ...state.requests] });
       },
 
       cheatTriggerAudit: () => {
@@ -2960,7 +3028,7 @@ export const useGameStore = create<GameStore>()(
           }
         } else if (event.kind === 'reputation_bonus') {
           const points = Math.round(event.amount ?? 0);
-          if (points > 0) patch = { reputation: Math.min(100, state.reputation + points) };
+          if (points > 0) patch = applyReputation(state, 'both', points);
         } else if (event.kind === 'vip_offer') {
           patch = { vipBookings: [...state.vipBookings, createRandomVipBooking(state.totalHoursElapsed, state.hqCityId)] };
         } else if (event.kind === 'relief_mission') {
@@ -2993,6 +3061,10 @@ export const useGameStore = create<GameStore>()(
         const {
           cash,
           reputation,
+          b2cReputation,
+          b2bReputation,
+          b2cTripsCompleted,
+          b2bTripsCompleted,
           totalHoursElapsed,
           speed,
           autoPauseOnEvents,
@@ -3051,6 +3123,10 @@ export const useGameStore = create<GameStore>()(
           {
             cash,
             reputation,
+            b2cReputation,
+            b2bReputation,
+            b2cTripsCompleted,
+            b2bTripsCompleted,
             totalHoursElapsed,
             speed,
             autoPauseOnEvents,
@@ -3122,7 +3198,7 @@ export const useGameStore = create<GameStore>()(
           }
           set({
             cash: parsed.cash,
-            reputation: typeof parsed.reputation === 'number' ? parsed.reputation : 50,
+            ...reputationFields(getReputationBook(sanitizeReputation(parsed))),
             totalHoursElapsed: parsed.totalHoursElapsed,
             speed: isMergedSpeed(parsed.speed) ? 4 : VALID_SPEEDS.includes(parsed.speed as GameSpeed) ? (parsed.speed as GameSpeed) : 0,
             autoPauseOnEvents:
@@ -3295,6 +3371,7 @@ export const useGameStore = create<GameStore>()(
           speed: isMergedSpeed(saved.speed) ? 4 : (saved.speed ?? current.speed),
           upgrades: sanitizeUpgrades(saved.upgrades),
           garages: sanitizeGarages(saved.garages),
+          ...reputationFields(getReputationBook(sanitizeReputation(saved as Record<string, unknown>))),
           fleet: Array.isArray(saved.fleet) ? saved.fleet.map(migrateOverhaulFields) : current.fleet,
           requests: Array.isArray(saved.requests) ? migrateRequests(saved.requests) : [],
           activityLog: Array.isArray(saved.activityLog) ? saved.activityLog : [],
@@ -3327,6 +3404,10 @@ export const useGameStore = create<GameStore>()(
       partialize: (state) => ({
         cash: state.cash,
         reputation: state.reputation,
+        b2cReputation: state.b2cReputation,
+        b2bReputation: state.b2bReputation,
+        b2cTripsCompleted: state.b2cTripsCompleted,
+        b2bTripsCompleted: state.b2bTripsCompleted,
         totalHoursElapsed: state.totalHoursElapsed,
         speed: state.speed,
         autoPauseOnEvents: state.autoPauseOnEvents,

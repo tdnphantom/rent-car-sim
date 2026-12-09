@@ -1,4 +1,4 @@
-import type { GarageAddon, GarageArchetype, LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype, VehicleCategory, StarterDifficulty } from '../types/game';
+import type { CommercialClass, CommercialSpec, CommercialThemeId, GarageAddon, GarageArchetype, LegalEntityType, PowertrainRule, VehicleCatalogItem, OverhaulTier, FinancialManagerArchetype, VehicleCategory, StarterDifficulty } from '../types/game';
 
 export const DAYS_PER_YEAR = 360;
 export const DAYS_PER_PLATE_CYCLE = 1800; // 5 in-game years
@@ -564,3 +564,87 @@ const FALLBACK_GARAGE_STREETS: StreetPool = {
 
 export const getGarageStreetPool = (cityId: string, archetype: GarageArchetype): string[] =>
   (CITY_GARAGE_STREETS[cityId] ?? FALLBACK_GARAGE_STREETS)[archetype];
+
+/* ── Commercial vehicles (Sewa Niaga) ── */
+const ANY: GarageArchetype[] | undefined = undefined;
+const BOX_GARAGES: GarageArchetype[] = ['suburban_yard', 'main_road_ruko', 'industrial_depot'];
+const YARD_GARAGES: GarageArchetype[] = ['suburban_yard', 'industrial_depot'];
+
+/** What each commercial body type implies. A car in cars.json may override any of it with a `commercial` object */
+export const COMMERCIAL_BY_BODY: Record<string, CommercialSpec> = {
+  'Pickup Single Cab': { class: 'light_commercial', payloadKg: 1100, enclosed: false, allowedGarages: ANY, minEntity: 'personal' },
+  Pickup: { class: 'light_commercial', payloadKg: 900, enclosed: false, surveyCapable: true, allowedGarages: ANY, minEntity: 'personal' },
+  Blindvan: { class: 'light_commercial', payloadKg: 750, enclosed: true, allowedGarages: ANY, minEntity: 'personal' },
+  'Small Box': { class: 'medium_commercial', payloadKg: 1800, enclosed: true, allowedGarages: BOX_GARAGES, minEntity: 'personal' },
+  Reefer: { class: 'medium_commercial', payloadKg: 2000, enclosed: true, coldChain: true, allowedGarages: BOX_GARAGES, minEntity: 'cv' },
+  'Open Bed': { class: 'heavy_commercial', payloadKg: 3500, enclosed: false, allowedGarages: YARD_GARAGES, minEntity: 'cv' },
+  'Big Box': { class: 'heavy_commercial', payloadKg: 5000, enclosed: true, allowedGarages: YARD_GARAGES, minEntity: 'cv' },
+};
+
+export const getCommercialSpec = (spec: Pick<VehicleCatalogItem, 'bodyType' | 'commercial'> | undefined): CommercialSpec | undefined => {
+  if (!spec) return undefined;
+  const base = spec.bodyType ? COMMERCIAL_BY_BODY[spec.bodyType] : undefined;
+  if (!base) return spec.commercial?.class && spec.commercial.payloadKg !== undefined ? ({ enclosed: true, minEntity: 'personal', ...spec.commercial } as CommercialSpec) : undefined;
+  return spec.commercial ? { ...base, ...spec.commercial } : base;
+};
+
+const ENTITY_RANK: Record<LegalEntityType, number> = { personal: 0, cv: 1, pt: 2 };
+export const entityMeets = (entity: LegalEntityType, min: LegalEntityType): boolean => ENTITY_RANK[entity] >= ENTITY_RANK[min];
+export const ENTITY_SHORT: Record<LegalEntityType, string> = { personal: 'Personal', cv: 'CV', pt: 'PT' };
+
+/** Can a garage of this kind keep this vehicle? */
+export const garageAccepts = (spec: Pick<VehicleCatalogItem, 'bodyType' | 'commercial'> | undefined, archetype: GarageArchetype): boolean => {
+  const allowed = getCommercialSpec(spec)?.allowedGarages;
+  return !allowed || allowed.includes(archetype);
+};
+
+/** Uji KIR: a six-monthly roadworthiness test for commercial vehicles */
+export const KIR_INTERVAL_DAYS = 180;
+/** A save from before KIR: its commercial vehicles are given this long before the first expiry */
+export const KIR_LEGACY_GRACE_DAYS = 90;
+export const KIR_DUE_SOON_DAYS = 14;
+/** KIR can be renewed this close to expiry, or after it */
+export const KIR_RENEW_WINDOW_DAYS = 30;
+export const KIR_AUTO_RENEW_DAYS_BEFORE = 3;
+export const KIR_FEE_LIGHT_IDR = 350_000;
+export const KIR_FEE_HEAVY_IDR = 650_000;
+export const KIR_STREET_FINE_IDR = 250_000;
+/** B2B reputation for renewing before it lapses */
+export const KIR_COMPLIANCE_REPUTATION = 0.5;
+export const getKirFee = (spec: Pick<VehicleCatalogItem, 'bodyType' | 'commercial'> | undefined): number =>
+  getCommercialSpec(spec)?.class === 'light_commercial' ? KIR_FEE_LIGHT_IDR : KIR_FEE_HEAVY_IDR;
+
+/** Freight trips wear the truck and burn fuel faster */
+export const COMMERCIAL_WEAR_MULT = 1.25;
+export const COMMERCIAL_FUEL_MULT = 1.2;
+/** Uncovered cargo caught in heavy rain: payout lost and B2B reputation lost */
+export const RAIN_CARGO_PAYOUT_PENALTY = 0.3;
+export const RAIN_CARGO_B2B_PENALTY = 2;
+export const COLD_CHAIN_PAYOUT_MULT = 1.35;
+export const MAX_OPEN_COMMERCIAL_REQUESTS = 3;
+
+export interface CommercialThemeSpec {
+  id: CommercialThemeId;
+  /** English title, translated where shown */
+  title: string;
+  /** Body types that suit the cargo */
+  bodyTypes?: string[];
+  needs?: 'coldChain' | 'survey';
+  payoutMult: number;
+  /** B2B reputation needed before these clients call */
+  minB2b: number;
+  intercity?: boolean;
+  /** Cargo as a share of the truck's payload; survey cargo is a fixed range in kg */
+  cargoShare: [number, number];
+  cargoKg?: [number, number];
+}
+
+export const COMMERCIAL_THEMES: CommercialThemeSpec[] = [
+  { id: 'market', title: 'Pasar / Material UMKM', bodyTypes: ['Open Bed', 'Pickup Single Cab'], payoutMult: 1, minB2b: 0, cargoShare: [0.5, 0.95] },
+  { id: 'courier', title: 'Kurir E-Commerce / FMCG', bodyTypes: ['Blindvan', 'Small Box', 'Big Box'], payoutMult: 1.05, minB2b: 0, cargoShare: [0.5, 0.95] },
+  { id: 'coldchain', title: 'Logistik Cold-Chain / Farmasi', needs: 'coldChain', payoutMult: COLD_CHAIN_PAYOUT_MULT, minB2b: 0, cargoShare: [0.4, 0.9] },
+  { id: 'survey', title: 'Survei Proyek / Tambang', needs: 'survey', payoutMult: 1.15, minB2b: 0, cargoShare: [0.2, 0.5], cargoKg: [150, 400] },
+  { id: 'intercity', title: 'Kontrak Distribusi Antar-Kota', bodyTypes: ['Open Bed', 'Big Box'], payoutMult: 1.25, minB2b: 60, intercity: true, cargoShare: [0.6, 0.95] },
+];
+export const getCommercialTheme = (id: CommercialThemeId): CommercialThemeSpec => COMMERCIAL_THEMES.find((t) => t.id === id) ?? COMMERCIAL_THEMES[0];
+export type { CommercialClass };

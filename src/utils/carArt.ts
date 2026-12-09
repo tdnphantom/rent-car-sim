@@ -22,10 +22,15 @@ const BODY_FILES: Record<string, string> = {
   'Premium MPV': 'Premi-MPV',
   Sedan: 'Sedan',
   'Fastback / Sportback': 'Sportback',
+  Blindvan: 'blindvan',
+  'Small Box': 'small-box',
+  Reefer: 'reefer',
+  'Open Bed': 'open-bed',
+  'Big Box': 'big-box',
 };
 
-/** Colours in a drawing that stand for "the paint" */
-const PAINTABLE = ['#fff', '#ffffff', 'white', '#000', '#000000', 'black', 'currentcolor'];
+/** Colours in a drawing that stand for "the paint": only plain white and black. Any other colour (an amber arrow) is kept */
+const PAINTABLE = ['#fff', '#ffffff', 'white', '#000', '#000000', 'currentcolor'];
 
 /** Makes a drawing safe to inline and lets CSS `color` paint it */
 const prepare = (text: string): string | null => {
@@ -34,7 +39,9 @@ const prepare = (text: string): string | null => {
   svg.querySelectorAll('script, foreignObject').forEach((el) => el.remove());
   [svg, ...svg.querySelectorAll('*')].forEach((el) => {
     [...el.attributes].filter((a) => a.name.startsWith('on')).forEach((a) => el.removeAttribute(a.name));
-    if (PAINTABLE.includes(el.getAttribute('stroke')?.toLowerCase() ?? '')) el.setAttribute('stroke', 'currentColor');
+    for (const attr of ['stroke', 'fill']) {
+      if (PAINTABLE.includes(el.getAttribute(attr)?.trim().toLowerCase() ?? '')) el.setAttribute(attr, 'currentColor');
+    }
   });
   svg.removeAttribute('width');
   svg.removeAttribute('height');
@@ -73,6 +80,22 @@ const load = (url: string): Promise<string | null> => {
 /** Any other line drawing served the same way (see GarageArt); undefined until it has been fetched */
 export const peekVectorArt = (url: string): string | null | undefined => loaded.get(url);
 export const loadVectorArt = load;
+
+/** The first of several places a drawing may live that has it: null when none do, undefined while one is still unknown */
+export const peekFirstVectorArt = (urls: string[]): string | null | undefined => {
+  for (const url of urls) {
+    const art = loaded.get(url);
+    if (art !== null) return art;
+  }
+  return null;
+};
+export const loadFirstVectorArt = async (urls: string[]): Promise<string | null> => {
+  for (const url of urls) {
+    const art = await load(url);
+    if (art) return art;
+  }
+  return null;
+};
 
 const urlsFor = (id: string, bodyType: string | undefined): string[] => {
   const file = bodyType ? BODY_FILES[bodyType] : undefined;

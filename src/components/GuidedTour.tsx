@@ -80,7 +80,10 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       target: 'hud-reputation',
       title: t('Reputation'),
       body: (
-        <p><Rich>{t('**Reputation** goes up when you finish trips well and down when things go wrong. Higher reputation means customers offer better prices. The number in brackets is how many cars you own.')}</Rich></p>
+        <>
+          <p><Rich>{t('**Reputation** goes up when you finish trips well and down when things go wrong. Higher reputation means customers offer better prices. The number in brackets is how many cars you own.')}</Rich></p>
+          <p><Rich>{t('The number is your **Overall** reputation, a blend of **B2C** (passenger rentals) and **B2B** (pickups and cargo vehicles). Hover it, or tap it on a phone, to see both with their trip counts. Banks read Overall; retail bookings and VIP jobs read B2C.')}</Rich></p>
+        </>
       ),
     },
     {
@@ -284,6 +287,19 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
           <p><Rich>{t('A car without a slot is in **Overflow**. On the **Street (Parkir Liar)** it is fined **Rp 150 ribu** a day, wears **twice** as fast and doubles the pawn risk. A **Mall Lot (Parkir Titipan)** costs **Rp 100 ribu** a day with none of that. Roadside Assistance makes both cheaper.')}</Rich></p>
           <p><Rich>{t('During a **Banjir**, low cars parked at a Home Carport, Suburban Yard, Ruko or on the street lose condition. A **CBD Hub**, **Industrial Depot**, **flood wall** or **Mall Lot** keeps them dry.')}</Rich></p>
           <p><Rich>{t('A **PT** can buy property outright (**SHM/HGB**): no rent, a yearly **0,25%** property tax, and it sells back at **85%**. Only owned property takes add-ons: **Fast charger**, **Flood wall** and **Canopy & CCTV**.')}</Rich></p>
+        </>
+      ),
+    },
+    {
+      id: 'commercial',
+      target: 'garage-bar',
+      tab: 'garage',
+      title: t('Commercial trucks and Uji KIR'),
+      body: (
+        <>
+          <p><Rich>{t('**Commercial trucks** (pickups, vans, box trucks, reefers, open beds) earn from **Sewa Niaga** freight charters, paid and judged on your **B2B** score. Heavy rain spoils **open** loads: **−30%** pay and **−2** B2B. Freight wears the truck **25%** more and burns **20%** more fuel.')}</Rich></p>
+          <p><Rich>{t('Reefers, open beds and big boxes need a **CV** or higher. Box and heavy trucks are **zoned** out of the Home Carport and CBD Hub; open beds and big boxes only fit a Suburban Yard or Industrial Depot.')}</Rich></p>
+          <p><Rich>{t('Every **6 months** a commercial truck needs its **Uji KIR** (**Rp 350 ribu** light, **Rp 650 ribu** medium and heavy). Press **Renew KIR** when the badge turns amber. Expired, it cannot be dispatched and draws a **Rp 250 ribu** Dishub fine on the street. A Financial Manager renews it for you.')}</Rich></p>
         </>
       ),
     },

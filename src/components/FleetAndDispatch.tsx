@@ -81,7 +81,7 @@ import {
 } from '../engine/simulation';
 import { formatDuration, formatUnit } from '../utils/time';
 import { VehicleProtection } from './VehicleProtection';
-import { FLOOD_PAYOUT_MULT } from '../data/legalConfig';
+import { FLOOD_PAYOUT_MULT, getKirFee, getCommercialTheme } from '../data/legalConfig';
 import { useBudget } from '../store/useBudget';
 import { useGameStore } from '../store/useGameStore';
 import { ColorSwatch } from './ColorSwatch';
@@ -153,6 +153,7 @@ export const FleetAndDispatch: React.FC = () => {
   const mutasiSingleVehicle = useGameStore((s) => s.mutasiSingleVehicle);
   const toggleVehicleReserve = useGameStore((s) => s.toggleVehicleReserve);
   const payVehicleTax = useGameStore((s) => s.payVehicleTax);
+  const renewVehicleKir = useGameStore((s) => s.renewVehicleKir);
   const fuelMult = getCityOrNeutral(useGameStore((s) => s.hqCityId)).fuelMultiplier;
   const [prefs, setPrefsState] = useState<GaragePrefs>(loadGaragePrefs);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -559,6 +560,14 @@ export const FleetAndDispatch: React.FC = () => {
                               {vehicle.status === 'rented' ? t('Reserved Next') : t('Reserved')}
                             </span>
                           )}
+                          {(vehicle.kirStatus === 'due' || vehicle.kirStatus === 'overdue') && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${vehicle.kirStatus === 'overdue' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'}`}
+                              title={t('Uji KIR is the six-monthly roadworthiness test for commercial vehicles. With it expired the vehicle cannot be dispatched, and on the street it draws a Dishub fine.')}
+                            >
+                              {vehicle.kirStatus === 'overdue' ? t('KIR Expired') : t('KIR Due')}
+                            </span>
+                          )}
                           {vehicle.taxOverdueSinceDay !== undefined && (
                             <span
                               className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-300"
@@ -924,6 +933,22 @@ export const FleetAndDispatch: React.FC = () => {
                           </div>
                         )}
 
+                        {(vehicle.kirStatus === 'due' || vehicle.kirStatus === 'overdue') && (() => {
+                          const fee = getKirFee(spec);
+                          return (
+                            <button
+                              onClick={() => {
+                                const res = renewVehicleKir(vehicle.uid);
+                                notify(res.ok ? 'ok' : 'err', res.ok ? `${t('KIR renewed for')} ${vehicle.plateNumber}.` : (res.error ?? t('Could not renew the KIR.')));
+                              }}
+                              disabled={cash < fee}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              {t('Renew KIR')} (<NoTranslate>{formatIDR(fee)}</NoTranslate>)
+                            </button>
+                          );
+                        })()}
+
                         {vehicle.taxOverdueSinceDay !== undefined && (() => {
                           const due = getTaxDue(vehicle, fleet.indexOf(vehicle), hqCityId, legalEntity, getCurrentDay(now));
                           return (
@@ -1079,6 +1104,11 @@ export const FleetAndDispatch: React.FC = () => {
                       <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-300">
                         {formatUnit(req.durationDays, 'd')} · {req.distanceKm} km
                       </span>
+                      {req.commercial && (
+                        <span className="rounded bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300" title={t('Freight charter (Sewa Niaga): paid and judged on B2B reputation. Freight wears the truck 25% more and burns 20% more fuel.')}>
+                          {t(getCommercialTheme(req.commercial.theme).title)} · <NoTranslate>{req.commercial.cargoKg.toLocaleString('id-ID')} kg</NoTranslate>
+                        </span>
+                      )}
                       {req.requires4x4 && (
                         <span
                           title={t('Rugged roads: only a 4x4 can take this booking. It pays true 4x4 rates, including the +15% terrain bonus.')}
