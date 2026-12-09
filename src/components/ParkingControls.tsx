@@ -1,5 +1,6 @@
 import React from 'react';
 import { Warehouse } from 'lucide-react';
+import { GARAGE_ARCHETYPES } from '../data/legalConfig';
 import { countGarageCars, getOverflowDailyFee } from '../engine/simulation';
 import { useT } from '../i18n/useT';
 import { useGameStore } from '../store/useGameStore';
@@ -37,8 +38,8 @@ export const ParkingControls: React.FC<{ vehicle: OwnedVehicle; className?: stri
           {garages.map((g) => {
             const used = countGarageCars(fleet, g.id);
             return (
-              <option key={g.id} value={g.id} disabled={g.evicted || (used >= g.capacity && vehicle.garageId !== g.id)}>
-                {t(g.customName)} ({used}/{g.capacity}){g.evicted ? ` · ${t('Evicted')}` : ''}
+              <option key={g.id} value={g.id} translate="no" disabled={g.evicted || (used >= g.capacity && vehicle.garageId !== g.id)}>
+                {g.renamed || !g.street ? g.customName : `${t(GARAGE_ARCHETYPES[g.archetype].shortLabel)} · ${g.street}`} ({used}/{g.capacity}){g.evicted ? ` · ${t('Evicted')}` : ''}
               </option>
             );
           })}

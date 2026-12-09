@@ -4,6 +4,7 @@ import { countGarageCars } from '../engine/simulation';
 import { useT } from '../i18n/useT';
 import { useGameStore } from '../store/useGameStore';
 import { needsAttention, type GaragePrefs, type StatusFilter } from '../utils/garage';
+import { GarageName } from './GarageName';
 import { NoTranslate } from './NoTranslate';
 
 const pill = (active: boolean, tone: 'sky' | 'amber' | 'rose' = 'sky') =>
@@ -42,11 +43,6 @@ export const GarageFilters: React.FC<{ prefs: GaragePrefs; onChange: (next: Gara
         <button onClick={() => onChange({ ...prefs, garage: 'all' })} aria-pressed={prefs.garage === 'all'} className={pill(prefs.garage === 'all')}>
           {t('All')} <NoTranslate>({fleet.length - overflow.length}/{capacity})</NoTranslate>
         </button>
-        {garages.map((g) => (
-          <button key={g.id} onClick={() => onChange({ ...prefs, garage: g.id })} aria-pressed={prefs.garage === g.id} className={pill(prefs.garage === g.id, g.evicted ? 'rose' : 'sky')}>
-            {t(g.customName)} <NoTranslate>({countGarageCars(fleet, g.id)}/{g.capacity})</NoTranslate>
-          </button>
-        ))}
         {overflow.length > 0 && (
           <button
             onClick={() => onChange({ ...prefs, garage: 'overflow' })}
@@ -57,6 +53,11 @@ export const GarageFilters: React.FC<{ prefs: GaragePrefs; onChange: (next: Gara
             {t('Overflow')} <NoTranslate>({overflow.length})</NoTranslate>
           </button>
         )}
+        {garages.map((g) => (
+          <button key={g.id} onClick={() => onChange({ ...prefs, garage: g.id })} aria-pressed={prefs.garage === g.id} className={pill(prefs.garage === g.id, g.evicted ? 'rose' : 'sky')}>
+            <span><GarageName garage={g} /></span> <NoTranslate>({countGarageCars(fleet, g.id)}/{g.capacity})</NoTranslate>
+          </button>
+        ))}
       </div>
         <button onClick={onManage} className="inline-flex shrink-0 self-end sm:self-start items-center gap-1.5 rounded-lg border border-sky-500/50 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20">
           <Building2 className="h-3.5 w-3.5" />

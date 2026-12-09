@@ -120,6 +120,10 @@ import {
   STREET_SCAM_MULT,
   STREET_SCAM_WITH_ROADSIDE_MULT,
   CCTV_SCAM_MULT,
+  FAST_CHARGER_EV_DEMAND_BONUS,
+  FAST_CHARGER_EV_SERVICE_MULT,
+  DEPOT_SPECIALTY_SERVICE_MULT,
+  getGarageStreetPool,
   PARKING_GRACE_DAYS,
   VEHICLE_MUTASI_FEE_IDR,
 } from '../data/legalConfig';
@@ -873,13 +877,16 @@ export const createRentalRequest = (
   charterCategory?: BookingClass,
   charterTheme?: CharterTheme,
   /** An ordinary booking in exactly this class */
-  forcedClass?: BookingClass
+  forcedClass?: BookingClass,
+  /** An ordinary booking that this model can serve */
+  forModel?: VehicleCatalogItem
 ): RentalRequest => {
+  if (forModel) forcedClass = getBookingClass(forModel);
   const city = getCity(cityId);
   const allHubs = hubsOf(cityId);
   // Rural/highland cities mix rough-road trips with ordinary town runs; the town runs avoid the mountain hubs
   // Charters are town and intercity work: never on rough roads
-  const ruralHighlandWanted = charterCategory ? false : city?.terrainType === 'rural_highland' ? Math.random() < RURAL_HIGHLAND_SHARE : null;
+  const ruralHighlandWanted = charterCategory || forcedClass ? false : city?.terrainType === 'rural_highland' ? Math.random() < RURAL_HIGHLAND_SHARE : null;
   const flatHubs = allHubs.filter((h) => !h.steep);
   const hubs = ruralHighlandWanted === false && flatHubs.length >= 2 ? flatHubs : allHubs;
   const catalog = NEW_CAR_CATALOG;
@@ -935,7 +942,7 @@ export const createRentalRequest = (
   const matchingModels = catalog.filter((c) =>
     charterCategory ? isCharterModel(c, charterCategory, charterTheme) : getBookingClass(c) === chosenCategory
   );
-  const referenceCar = pickRandom(matchingModels.length > 0 ? matchingModels : catalog);
+  const referenceCar = forModel ?? pickRandom(matchingModels.length > 0 ? matchingModels : catalog);
 
   const durationDays = randomBetween(1, 5);
   // Estimated: drive there and back on real roads + local driving while on hire
@@ -1397,7 +1404,8 @@ export const getServiceQuote = (
   const priced = { ...vehicle, condition: effectiveCondition(vehicle) };
   const overhaul = Boolean(vehicle.fuelDamage);
   const extraHours = overhaul ? ENGINE_OVERHAUL_EXTRA_HOURS : 0;
-  const externalCost = Math.round(calculateRepairCost(priced, spec) * costMult * damageMult);
+  const garageMult = vehicle.parking?.serviceCostMult ?? 1;
+  const externalCost = Math.round(calculateRepairCost(priced, spec) * costMult * damageMult * garageMult);
   const externalHours = externalRepairHours(priced.condition) + extraHours;
   const baysUsed = fleet.filter((v) => v.status === 'maintenance' && v.maintenanceInHouse).length;
   const inHouse = level > 0 && baysUsed < tier.bays;
@@ -1405,7 +1413,7 @@ export const getServiceQuote = (
     overhaul,
     inHouse,
     hours: inHouse ? (inHouseRepairHours(priced.condition, level as 1 | 2 | 3) + extraHours) * (vehicle.parking?.workshopMult ?? 1) : externalHours,
-    cost: inHouse ? Math.round(calculateRepairCost(priced, spec) * costMult * damageMult * tier.costMult) : externalCost,
+    cost: inHouse ? Math.round(calculateRepairCost(priced, spec) * costMult * damageMult * tier.costMult * garageMult) : externalCost,
     externalHours,
     externalCost,
     level,
@@ -4299,7 +4307,39 @@ export const getOperatingCityId = (vehicle: OwnedVehicle, hqCityId: string | nul
 
 export const countGarageCars = (fleet: OwnedVehicle[], garageId: string): number => fleet.filter((v) => v.garageId === garageId).length;
 
-export const createStarterGarage = (cityId: string): OwnedGarage => ({
+/** A road in this city that no other garage of yours is on; numbered only once the pool runs out */
+export const pickGarageStreet = (cityId: string, archetype: GarageArchetype, others: OwnedGarage[]): string => {
+  const taken = new Set(others.filter((g) => g.cityId === cityId).map((g) => g.street));
+  const pool = getGarageStreetPool(cityId, archetype);
+  for (let n = 1; ; n++) {
+    const free = pool.map((street) => (n === 1 ? street : `${street} No. ${n}`)).find((street) => !taken.has(street));
+    if (free) return free;
+  }
+};
+
+export const getGarageDefaultName = (archetype: GarageArchetype, street: string): string => `${GARAGE_ARCHETYPES[archetype].shortLabel} · ${street}`;
+
+/** Puts a garage on a road of the given city, rewriting its name unless the player chose one */
+export const placeGarage = (garage: OwnedGarage, cityId: string, others: OwnedGarage[]): OwnedGarage => {
+  const street = pickGarageStreet(cityId, garage.archetype, others);
+  return { ...garage, cityId, street, customName: garage.renamed ? garage.customName : getGarageDefaultName(garage.archetype, street) };
+};
+
+/** Gives garages from before street names a road; a typed name is kept */
+const addStreets = (garages: OwnedGarage[]): OwnedGarage[] => {
+  if (garages.every((g) => g.street)) return garages;
+  const done = garages.filter((g) => g.street);
+  return garages.map((g) => {
+    if (g.street) return g;
+    const label = GARAGE_ARCHETYPES[g.archetype].label;
+    const renamed = g.customName !== label && !(g.customName.startsWith(`${label} `) && /^\d+$/.test(g.customName.slice(label.length + 1)));
+    const placed = placeGarage({ ...g, renamed }, g.cityId, done);
+    done.push(placed);
+    return placed;
+  });
+};
+
+const createStarterShell = (cityId: string): OwnedGarage => ({
   id: 'garage-starter',
   archetype: 'home_lot',
   customName: GARAGE_ARCHETYPES.home_lot.label,
@@ -4310,6 +4350,8 @@ export const createStarterGarage = (cityId: string): OwnedGarage => ({
   propertyValue: 0,
   addons: {},
 });
+
+export const createStarterGarage = (cityId: string): OwnedGarage => placeGarage(createStarterShell(cityId), cityId, []);
 
 /** The open slot that suits this car best; electric, Premium and Special cars go under cover first */
 export const findGarageSlot = (vehicle: OwnedVehicle, garages: OwnedGarage[], fleet: OwnedVehicle[]): OwnedGarage | undefined => {
@@ -4325,7 +4367,7 @@ export const findGarageSlot = (vehicle: OwnedVehicle, garages: OwnedGarage[], fl
 
 const getParking = (vehicle: OwnedVehicle, garages: OwnedGarage[], roadside: boolean): ParkingEffects => {
   const garage = garages.find((g) => g.id === vehicle.garageId && !g.evicted);
-  const neutral = { workshopMult: 1, freeCharging: false, prepHours: 0, reputationMult: 1 };
+  const neutral = { workshopMult: 1, freeCharging: false, serviceCostMult: 1, evDemandBonus: 0, prepHours: 0, reputationMult: 1 };
   if (!garage) {
     const mode = vehicle.overflowMode ?? 'street';
     return mode === 'mall'
@@ -4333,7 +4375,12 @@ const getParking = (vehicle: OwnedVehicle, garages: OwnedGarage[], roadside: boo
       : { ...neutral, overflow: mode, idleWearMult: STREET_WEAR_MULT, floodSafe: false, scamMult: roadside ? STREET_SCAM_WITH_ROADSIDE_MULT : STREET_SCAM_MULT };
   }
   const a = GARAGE_ARCHETYPES[garage.archetype];
+  const spec = getCatalogItem(vehicle.catalogId);
+  const charged = Boolean(garage.addons.fastCharger) && spec?.fuelType === 'Electric';
+  const specialty = garage.archetype === 'industrial_depot' && (spec?.category === 'commercial' || is4x4(spec));
   return {
+    serviceCostMult: (charged ? FAST_CHARGER_EV_SERVICE_MULT : 1) * (specialty ? DEPOT_SPECIALTY_SERVICE_MULT : 1),
+    evDemandBonus: charged ? FAST_CHARGER_EV_DEMAND_BONUS : 0,
     archetype: garage.archetype,
     cityId: garage.cityId,
     idleWearMult: a.openAir && !garage.addons.canopyCctv ? OPEN_AIR_WEAR_MULT : 1,
@@ -4358,7 +4405,8 @@ type GarageSlice = Pick<GameState, 'garages' | 'fleet' | 'hqCityId' | 'upgrades'
 export const syncGarages = (state: GarageSlice): Partial<Pick<GameState, 'garages' | 'fleet' | 'parkingGraceUntilDay'>> | null => {
   if (!state.hqCityId) return null;
   const founding = state.garages === undefined;
-  const garages = state.garages ?? [createStarterGarage(state.hqCityId)];
+  const garages = state.garages ? addStreets(state.garages) : [createStarterGarage(state.hqCityId)];
+  const garagesChanged = founding || garages !== state.garages;
   const roadside = (state.upgrades?.roadsideAssistanceLevel ?? 0) > 0;
   const ids = new Set(garages.map((g) => g.id));
   let changed = false;
@@ -4374,12 +4422,11 @@ export const syncGarages = (state: GarageSlice): Partial<Pick<GameState, 'garage
     if (v !== state.fleet[i]) changed = true;
     fleet.push(v);
   });
-  if (!founding && !changed) return null;
+  if (!garagesChanged && !changed) return null;
   return {
     fleet,
-    ...(founding
-      ? { garages, ...(state.fleet.length > 1 ? { parkingGraceUntilDay: getCurrentDay(state.totalHoursElapsed) + PARKING_GRACE_DAYS } : {}) }
-      : {}),
+    ...(garagesChanged ? { garages } : {}),
+    ...(founding && state.fleet.length > 1 ? { parkingGraceUntilDay: getCurrentDay(state.totalHoursElapsed) + PARKING_GRACE_DAYS } : {}),
   };
 };
 
@@ -5493,6 +5540,18 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
     });
     activeRequests.push(
       createRentalRequest(updatedFleet, reputation, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, owned.length > 0 ? pickRandom(owned) : 'premium')
+    );
+  }
+
+  // Cars on a fast charger draw extra bookings, in proportion to their share of the fleet
+  const charged = updatedFleet.filter((v) => (v.parking?.evDemandBonus ?? 0) > 0);
+  if (
+    charged.length > 0 &&
+    activeRequests.length < maxQueueSize &&
+    Math.random() < perStep((spawnPerHour * FAST_CHARGER_EV_DEMAND_BONUS * charged.length) / updatedFleet.length, deltaHours)
+  ) {
+    activeRequests.push(
+      createRentalRequest(updatedFleet, reputation, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, undefined, getCatalogItem(pickRandom(charged).catalogId))
     );
   }
 

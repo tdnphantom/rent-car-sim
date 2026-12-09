@@ -5,6 +5,7 @@ import { useT } from '../i18n/useT';
 import { useGameStore } from '../store/useGameStore';
 import type { OwnedVehicle } from '../types/game';
 import { showToast } from '../utils/toast';
+import { GarageName } from './GarageName';
 import { NoTranslate } from './NoTranslate';
 
 interface Props {
@@ -34,8 +35,8 @@ export const FleetGroups: React.FC<Props> = ({ cars, grouped, render }) => {
     });
   const overflow = cars.filter((v) => v.parking?.overflow);
   const groups = [
-    { key: 'overflow', title: '', cars: overflow },
-    ...garages.map((g) => ({ key: g.id, title: g.customName, cars: cars.filter((v) => v.garageId === g.id && !v.parking?.overflow) })),
+    { key: 'overflow', cars: overflow },
+    ...garages.map((g) => ({ key: g.id, cars: cars.filter((v) => v.garageId === g.id && !v.parking?.overflow) })),
   ].filter((g) => g.cars.length > 0);
 
   let index = 0;
@@ -53,7 +54,7 @@ export const FleetGroups: React.FC<Props> = ({ cars, grouped, render }) => {
               <button onClick={() => toggle(group.key)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-bold text-slate-100">
                 {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                 {isOverflow ? <AlertTriangle className="h-4 w-4 text-amber-400" /> : <Warehouse className="h-4 w-4 text-sky-400" />}
-                {isOverflow ? <span>{t('Overflow')}</span> : <span>{t(group.title)}</span>}
+                {isOverflow ? <span>{t('Overflow')}</span> : <span>{garage && <GarageName garage={garage} />}</span>}
                 <NoTranslate className="font-mono font-normal text-slate-400">
                   {garage ? `${countGarageCars(fleet, garage.id)}/${garage.capacity}` : group.cars.length}
                 </NoTranslate>

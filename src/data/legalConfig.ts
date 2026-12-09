@@ -420,6 +420,8 @@ export const OLDER_GEN_RATE_CUT = 0.08;
 /* ── Garages and depots ── */
 export interface GarageArchetypeSpec {
   label: string;
+  /** Used in a garage's own name, before the street */
+  shortLabel: string;
   slots: number;
   /** Monthly rent as a multiple of the city's UMP */
   rentUmpMultiplier: number;
@@ -441,9 +443,9 @@ export interface GarageArchetypeSpec {
 }
 
 export const GARAGE_ARCHETYPES: Record<GarageArchetype, GarageArchetypeSpec> = {
-  home_lot: { label: 'Home Carport', slots: 3, rentUmpMultiplier: 0.5, perks: ['No bonuses', 'Low ground: floods reach parked cars'] },
+  home_lot: { label: 'Home Carport', shortLabel: 'Home Carport', slots: 3, rentUmpMultiplier: 0.5, perks: ['No bonuses', 'Low ground: floods reach parked cars'] },
   suburban_yard: {
-    label: 'Suburban Open Yard',
+    label: 'Suburban Open Yard', shortLabel: 'Suburban Yard',
     slots: 6,
     rentUmpMultiplier: 1.25,
     openAir: true,
@@ -451,7 +453,7 @@ export const GARAGE_ARCHETYPES: Record<GarageArchetype, GarageArchetypeSpec> = {
     perks: ['Open air: parked cars wear 15% faster', '+1h to get a car ready for each trip'],
   },
   main_road_ruko: {
-    label: 'Main-Road Ruko & Canopy',
+    label: 'Main-Road Ruko & Canopy', shortLabel: 'Main-Road Ruko',
     slots: 8,
     rentUmpMultiplier: 3,
     demandBonus: 0.1,
@@ -459,7 +461,7 @@ export const GARAGE_ARCHETYPES: Record<GarageArchetype, GarageArchetypeSpec> = {
     perks: ['+10% bookings', '+10% reputation from trips of cars kept here', 'Covered roof'],
   },
   cbd_hub: {
-    label: 'Airport / CBD Transit Hub',
+    label: 'Airport / CBD Transit Hub', shortLabel: 'CBD Hub',
     slots: 10,
     rentUmpMultiplier: 5.8,
     floodSafe: true,
@@ -467,13 +469,13 @@ export const GARAGE_ARCHETYPES: Record<GarageArchetype, GarageArchetypeSpec> = {
     perks: ['+15% Premium, Special and company bookings', 'Elevated drainage: flood-proof'],
   },
   industrial_depot: {
-    label: 'Industrial Fleet Depot',
+    label: 'Industrial Fleet Depot', shortLabel: 'Industrial Depot',
     slots: 18,
     rentUmpMultiplier: 6.8,
     floodSafe: true,
     workshopMult: 0.85,
     entities: ['cv', 'pt'],
-    perks: ['15% faster in-house service and overhauls', 'Flood-proof', 'Room for commercial and 4x4 fleets', 'CV or PT only'],
+    perks: ['15% faster in-house service and overhauls', 'Flood-proof', '10% cheaper routine service for commercial and 4x4 cars', 'CV or PT only'],
   },
 };
 
@@ -481,7 +483,7 @@ export const GARAGE_ARCHETYPE_ORDER = Object.keys(GARAGE_ARCHETYPES) as GarageAr
 export const MAX_GARAGES: Record<LegalEntityType, number> = { personal: 1, cv: 3, pt: 8 };
 
 export const GARAGE_ADDONS: Record<GarageAddon, { label: string; price: number; effect: string }> = {
-  fastCharger: { label: 'Fast charger', price: 45_000_000, effect: 'Electric cars kept here charge for free' },
+  fastCharger: { label: 'Fast charger', price: 45_000_000, effect: 'Electric cars kept here charge for free, draw 10% more bookings and cost 10% less to service' },
   floodWall: { label: 'Flood wall', price: 30_000_000, effect: 'Makes this garage flood-proof' },
   canopyCctv: { label: 'Canopy & CCTV', price: 20_000_000, effect: 'No open-air wear, and half the rental scam risk' },
 };
@@ -495,7 +497,7 @@ export const GARAGE_SELL_SHARE = 0.85;
 export const GARAGE_EVICT_AFTER_DAYS = 3;
 
 /** Wear a parked car takes each day, before the multiplier of where it stands */
-export const IDLE_WEAR_PER_DAY = 0.2;
+export const IDLE_WEAR_PER_DAY = 0.06;
 export const OPEN_AIR_WEAR_MULT = 1.15;
 export const STREET_WEAR_MULT = 2;
 /** Condition lost per flood day by a low car parked where the water reaches */
@@ -512,3 +514,53 @@ export const STREET_SCAM_WITH_ROADSIDE_MULT = 1.25;
 export const CCTV_SCAM_MULT = 0.5;
 /** Days before overflow fees start on a save from before garages */
 export const PARKING_GRACE_DAYS = 7;
+
+export const FAST_CHARGER_EV_DEMAND_BONUS = 0.1;
+export const FAST_CHARGER_EV_SERVICE_MULT = 0.9;
+export const DEPOT_SPECIALTY_SERVICE_MULT = 0.9;
+
+type StreetPool = Record<GarageArchetype, string[]>;
+
+/** Roads a new garage can stand on, by city and kind of property */
+const CITY_GARAGE_STREETS: Record<string, StreetPool> = {
+  jakarta: {
+    home_lot: ['Jl. Tebet Dalam', 'Jl. Cempaka Putih', 'Jl. Kemanggisan'],
+    suburban_yard: ['Jl. Raya Ciracas', 'Jl. Joglo Raya', 'Jl. Raya Lenteng Agung'],
+    main_road_ruko: ['Jl. Fatmawati', 'Jl. Panglima Polim', 'Jl. Boulevard Kelapa Gading'],
+    cbd_hub: ['Jl. Jend. Sudirman', 'Jl. M.H. Thamrin', 'Jl. H.R. Rasuna Said'],
+    industrial_depot: ['Jl. Raya Cakung', 'Jl. Pulo Gadung', 'Jl. Raya Bekasi'],
+  },
+  bandung: {
+    home_lot: ['Jl. Cihapit', 'Jl. Sukajadi', 'Jl. Buah Batu'],
+    suburban_yard: ['Jl. Ujung Berung', 'Jl. Setiabudi', 'Jl. Kopo'],
+    main_road_ruko: ['Jl. Dago', 'Jl. Braga', 'Jl. R.E. Martadinata'],
+    cbd_hub: ['Jl. Asia Afrika', 'Jl. Merdeka', 'Jl. Pajajaran'],
+    industrial_depot: ['Jl. Soekarno-Hatta', 'Jl. Rumah Sakit Gedebage', 'Jl. Mohamad Toha'],
+  },
+  semarang: {
+    home_lot: ['Jl. Tlogosari', 'Jl. Sampangan', 'Jl. Ngesrep Timur'],
+    suburban_yard: ['Jl. Majapahit', 'Jl. Perintis Kemerdekaan', 'Jl. Fatmawati'],
+    main_road_ruko: ['Jl. Pandanaran', 'Jl. Gajahmada', 'Jl. MT Haryono'],
+    cbd_hub: ['Jl. Pemuda', 'Jl. Pahlawan', 'Jl. Ahmad Yani'],
+    industrial_depot: ['Jl. Kaligawe', 'Jl. Raya Mangkang', 'Jl. Yos Sudarso'],
+  },
+  surabaya: {
+    home_lot: ['Jl. Karang Menjangan', 'Jl. Manyar', 'Jl. Ketintang'],
+    suburban_yard: ['Jl. Raya Menganti', 'Jl. Kedung Cowek', 'Jl. Wiyung'],
+    main_road_ruko: ['Jl. Darmo', 'Jl. Kertajaya', 'Jl. Mayjen Sungkono'],
+    cbd_hub: ['Jl. Tunjungan', 'Jl. Basuki Rahmat', 'Jl. Pemuda'],
+    industrial_depot: ['Jl. Rungkut Industri', 'Jl. Margomulyo', 'Jl. Kalianak'],
+  },
+};
+
+/** Street names found in almost any Indonesian town, for the other cities */
+const FALLBACK_GARAGE_STREETS: StreetPool = {
+  home_lot: ['Jl. Melati', 'Jl. Kenanga', 'Jl. Cempaka'],
+  suburban_yard: ['Jl. Raya Timur', 'Jl. Raya Barat', 'Jl. Veteran'],
+  main_road_ruko: ['Jl. Diponegoro', 'Jl. Gatot Subroto', 'Jl. Pahlawan'],
+  cbd_hub: ['Jl. Jend. Sudirman', 'Jl. Ahmad Yani', 'Jl. Merdeka'],
+  industrial_depot: ['Jl. Raya Industri', 'Jl. Lingkar Selatan', 'Jl. Raya Pergudangan'],
+};
+
+export const getGarageStreetPool = (cityId: string, archetype: GarageArchetype): string[] =>
+  (CITY_GARAGE_STREETS[cityId] ?? FALLBACK_GARAGE_STREETS)[archetype];

@@ -9,6 +9,7 @@ import type { GarageAddon, GarageArchetype, OwnedGarage } from '../types/game';
 import { showToast } from '../utils/toast';
 import { ConfirmModal } from './ConfirmModal';
 import { inputClass, ModalShell } from './ModalShell';
+import { GarageName } from './GarageName';
 import { NoTranslate } from './NoTranslate';
 
 const formatIDR = (n: number) => `Rp ${Math.round(n).toLocaleString('id-ID')}`;
@@ -42,10 +43,10 @@ export const GaragesPanel: React.FC<{ open: boolean; onClose: () => void }> = ({
       <div key={g.id} className={card} data-active={g.ownership === 'owned'}>
         <div className="stub-head">
           <div className="flex items-start justify-between gap-2">
-            <p className="stub-title text-sm font-bold text-slate-100">{t(g.customName)}</p>
+            <p className="stub-title text-sm font-bold text-slate-100"><GarageName garage={g} /></p>
             <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">{g.ownership === 'owned' ? 'SHM/HGB' : t('Leased')}</span>
           </div>
-          <p className="text-xs text-slate-400">{t(spec.label)} · <NoTranslate>{getCityOrNeutral(g.cityId).name}</NoTranslate></p>
+          <p className="text-xs text-slate-400">{t(spec.label)} · <NoTranslate>{getCityOrNeutral(g.cityId).name}</NoTranslate>{g.renamed && g.street && <> · <NoTranslate>{g.street}</NoTranslate></>}</p>
         </div>
         <div className="stub-mono space-y-1 text-xs text-slate-300">
           <p>{t('Slots used')}: <NoTranslate>{used}/{g.capacity}</NoTranslate></p>
@@ -98,7 +99,7 @@ export const GaragesPanel: React.FC<{ open: boolean; onClose: () => void }> = ({
                 title: g.ownership === 'owned' ? 'Sell this property?' : 'End this lease?',
                 text: (
                   <p>
-                    {t(g.customName)}: {t('you get back')}{' '}
+                    <GarageName garage={g} />: {t('you get back')}{' '}
                     <NoTranslate>{formatIDR(g.ownership === 'owned' ? g.propertyValue * GARAGE_SELL_SHARE - (g.pbbOverdue ? getGaragePbb(g) : 0) : g.evicted ? 0 : (g.deposit ?? 0) * GARAGE_DEPOSIT_REFUND_SHARE)}</NoTranslate>.{' '}
                     {t('Its cars move to free slots elsewhere, or outside.')}
                   </p>

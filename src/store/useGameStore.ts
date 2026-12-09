@@ -18,6 +18,9 @@ import {
   getFreeholdQuote,
   getGaragePbb,
   getGarageRent,
+  getGarageDefaultName,
+  pickGarageStreet,
+  placeGarage,
   syncGarages,
   calculateMonthlyInstallment,
   calculateLoanPayoff,
@@ -761,12 +764,25 @@ const rehouse = (fleet: OwnedVehicle[], goneId: string, remaining: OwnedGarage[]
   return next;
 };
 
-const garageName = (archetype: GarageArchetype, customName: string | undefined, garages: OwnedGarage[]): string => {
+/** A brand new garage on a free road, under the player's name if they typed one */
+const newGarage = (
+  archetype: GarageArchetype,
+  customName: string | undefined,
+  cityId: string,
+  garages: OwnedGarage[]
+): Pick<OwnedGarage, 'id' | 'archetype' | 'customName' | 'street' | 'renamed' | 'cityId' | 'capacity' | 'addons'> => {
   const typed = customName?.trim().slice(0, 30);
-  if (typed) return typed;
-  const label = GARAGE_ARCHETYPES[archetype].label;
-  const same = garages.filter((g) => g.archetype === archetype).length;
-  return same ? `${label} ${same + 1}` : label;
+  const street = pickGarageStreet(cityId, archetype, garages);
+  return {
+    id: `garage-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    archetype,
+    customName: typed || getGarageDefaultName(archetype, street),
+    street,
+    renamed: Boolean(typed),
+    cityId,
+    capacity: GARAGE_ARCHETYPES[archetype].slots,
+    addons: {},
+  };
 };
 
 /** Why another garage of this kind cannot be taken, or null */
@@ -893,11 +909,7 @@ export const useGameStore = create<GameStore>()(
         if (state.cash < deposit) return { ok: false, error: 'Not enough cash for the security deposit.' };
         const garages = state.garages ?? [];
         const garage: OwnedGarage = {
-          id: `garage-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          archetype,
-          customName: garageName(archetype, customName, garages),
-          cityId: state.hqCityId!,
-          capacity: GARAGE_ARCHETYPES[archetype].slots,
+          ...newGarage(archetype, customName, state.hqCityId!, garages),
           ownership: 'leased',
           monthlyRent: rent,
           propertyValue: 0,
@@ -937,14 +949,7 @@ export const useGameStore = create<GameStore>()(
         const cost = price - (existing?.deposit ?? 0);
         if (state.cash < cost) return { ok: false, error: 'Not enough cash to buy this property.' };
         const garage: OwnedGarage = {
-          ...(existing ?? {
-            id: `garage-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            archetype,
-            customName: garageName(archetype, customName, garages),
-            cityId,
-            capacity: GARAGE_ARCHETYPES[archetype].slots,
-            addons: {},
-          }),
+          ...(existing ?? newGarage(archetype, customName, cityId, garages)),
           ownership: 'owned',
           monthlyRent: 0,
           propertyValue,
@@ -1218,7 +1223,10 @@ export const useGameStore = create<GameStore>()(
           cash: state.cash - cost,
           hqCityId: city.id,
           // No branches yet, so the garages move too; a lease is repriced to the new city's UMP
-          garages: state.garages?.map((g) => ({ ...g, cityId: city.id, monthlyRent: g.monthlyRent > 0 ? getGarageRent(g.archetype, city.id) : 0 })),
+          garages: state.garages?.reduce<OwnedGarage[]>(
+            (moved, g) => [...moved, placeGarage({ ...g, monthlyRent: g.monthlyRent > 0 ? getGarageRent(g.archetype, city.id) : 0 }, city.id, moved)],
+            []
+          ),
           // Keeping the old plates leaves each car's registered city and plate exactly as they were
           fleet: immediateMutasi
             ? state.fleet.map((v) => ({

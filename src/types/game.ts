@@ -269,6 +269,10 @@ export interface OwnedGarage {
   id: string;
   archetype: GarageArchetype;
   customName: string;
+  /** The road it stands on, picked for its city */
+  street?: string;
+  /** The player typed their own name, so it is never rewritten */
+  renamed?: boolean;
   /** The city it stands in: the HQ city today, a branch city later */
   cityId: string;
   capacity: number;
@@ -299,6 +303,9 @@ export interface ParkingEffects {
   scamMult: number;
   workshopMult: number;
   freeCharging: boolean;
+  serviceCostMult: number;
+  /** An electric car on its garage's fast charger draws extra bookings */
+  evDemandBonus: number;
   prepHours: number;
   reputationMult: number;
 }
