@@ -26,6 +26,7 @@ const BODY_FILES: Record<string, string> = {
   'Small Box': 'small-box',
   Reefer: 'reefer',
   'Open Bed': 'open-bed',
+  'Small Open Bed': 'small-open-bed',
   'Big Box': 'big-box',
 };
 
@@ -97,22 +98,24 @@ export const loadFirstVectorArt = async (urls: string[]): Promise<string | null>
   return null;
 };
 
-const urlsFor = (id: string, bodyType: string | undefined): string[] => {
+/** `art` is the car's own drawing in public/cars (without .svg) when it is not named after its id */
+const urlsFor = (id: string, bodyType: string | undefined, art?: string): string[] => {
   const file = bodyType ? BODY_FILES[bodyType] : undefined;
-  return [`/cars/${encodeURIComponent(id)}.svg`, ...(file ? [`/cars/${encodeURIComponent(file)}.svg`] : [])];
+  const own = [...(art ? [art] : []), id];
+  return [...own.map((name) => `/cars/${encodeURIComponent(name)}.svg`), ...(file ? [`/cars/${encodeURIComponent(file)}.svg`] : [])];
 };
 
 /** The drawing if it is already known: null when there is none, undefined when it still has to be fetched */
-export const peekCarArt = (id: string, bodyType: string | undefined): string | null | undefined => {
-  for (const url of urlsFor(id, bodyType)) {
+export const peekCarArt = (id: string, bodyType: string | undefined, art?: string): string | null | undefined => {
+  for (const url of urlsFor(id, bodyType, art)) {
     const art = loaded.get(url);
     if (art !== null) return art;
   }
   return null;
 };
 
-export const loadCarArt = async (id: string, bodyType: string | undefined): Promise<string | null> => {
-  for (const url of urlsFor(id, bodyType)) {
+export const loadCarArt = async (id: string, bodyType: string | undefined, art?: string): Promise<string | null> => {
+  for (const url of urlsFor(id, bodyType, art)) {
     const art = await load(url);
     if (art) return art;
   }

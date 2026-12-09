@@ -1184,7 +1184,8 @@
     "baseDailyRate": 2400000,
     "fuelConsumptionKmPerLiter": 11.4,
     "fuelTankCapacityLiters": 59,
-    "maintenanceBaseCost": 3500000
+    "maintenanceBaseCost": 3500000,
+    "art": "mbw-320i-2024"
   },
   {
     "id": "valakwegan-golf-gti",
@@ -1353,7 +1354,8 @@
     "baseDailyRate": 3400000,
     "fuelConsumptionKmPerLiter": 12.4,
     "fuelTankCapacityLiters": 59,
-    "maintenanceBaseCost": 4500000
+    "maintenanceBaseCost": 4500000,
+    "art": "mbw-530i-2019"
   },
   {
     "id": "mbw-x5-xdrive40i",
@@ -1487,7 +1489,8 @@
     "baseDailyRate": 6500000,
     "fuelConsumptionKmPerLiter": 10.5,
     "fuelTankCapacityLiters": 78,
-    "maintenanceBaseCost": 9000000
+    "maintenanceBaseCost": 9000000,
+    "art": "mbw-740i-2024"
   },
   {
     "id": "mercury-bang-s450-4matic",
@@ -1525,7 +1528,8 @@
     "baseDailyRate": 8500000,
     "fuelConsumptionKmPerLiter": 4.8,
     "fuelTankCapacityLiters": 101.7,
-    "maintenanceBaseCost": 8000000
+    "maintenanceBaseCost": 8000000,
+    "art": "mbw-i7-2024"
   },
   {
     "id": "kedelok-escalade-sport-platinum",
@@ -2817,7 +2821,8 @@
     "baseDailyRate": 2300000,
     "fuelConsumptionKmPerLiter": 13.0,
     "fuelTankCapacityLiters": 45,
-    "maintenanceBaseCost": 3500000
+    "maintenanceBaseCost": 3500000,
+    "art": "mbw-x1-2025"
   },
   {
     "id": "masdo-cx-60-pro",
@@ -3439,7 +3444,8 @@
     "baseDailyRate": 4400000,
     "fuelConsumptionKmPerLiter": 9.5,
     "fuelTankCapacityLiters": 52,
-    "maintenanceBaseCost": 6000000
+    "maintenanceBaseCost": 6000000,
+    "art": "mbw-m2-2025"
   },
   {
     "id": "cepilit-suburban",
@@ -4696,7 +4702,8 @@
     "baseDailyRate": 1850000,
     "fuelConsumptionKmPerLiter": 12.0,
     "fuelTankCapacityLiters": 60,
-    "maintenanceBaseCost": 2630000
+    "maintenanceBaseCost": 2630000,
+    "art": "mbw-320i-2019"
   },
   {
     "id": "mercury-bang-c200-2018",
@@ -5722,7 +5729,7 @@
     "trim": "1.5 Pick Up MT",
     "year": 2024,
     "category": "commercial",
-    "bodyType": "Open Bed",
+    "bodyType": "Small Open Bed",
     "driveType": "rwd",
     "seats": 2,
     "transmission": "MT",
@@ -5740,7 +5747,7 @@
     "trim": "1.5 Pick Up MT",
     "year": 2024,
     "category": "commercial",
-    "bodyType": "Open Bed",
+    "bodyType": "Small Open Bed",
     "driveType": "rwd",
     "seats": 2,
     "transmission": "MT",
@@ -5758,7 +5765,7 @@
     "trim": "2.5 Pick Up Diesel MT",
     "year": 2024,
     "category": "commercial",
-    "bodyType": "Open Bed",
+    "bodyType": "Small Open Bed",
     "driveType": "rwd",
     "seats": 3,
     "transmission": "MT",
@@ -6326,5 +6333,95 @@
     "fuelConsumptionKmPerLiter": 11.0,
     "fuelTankCapacityLiters": 70,
     "maintenanceBaseCost": 950000
+  },
+  {
+    "id": "totoya-dyna-110-st-bak",
+    "brand": "Totoya",
+    "model": "Dyna",
+    "trim": "110 ST Bak MT",
+    "year": 2024,
+    "category": "commercial",
+    "bodyType": "Small Open Bed",
+    "driveType": "rwd",
+    "seats": 3,
+    "transmission": "MT",
+    "fuelType": "Diesel",
+    "buyPrice": 395000000,
+    "baseDailyRate": 730000,
+    "fuelConsumptionKmPerLiter": 9.0,
+    "fuelTankCapacityLiters": 100,
+    "maintenanceBaseCost": 1050000
+  },
+  {
+    "id": "ahzusi-elf-nlr-bak",
+    "brand": "Ahzusi",
+    "model": "Elf",
+    "trim": "NLR 55 Bak Terbuka MT",
+    "year": 2024,
+    "category": "commercial",
+    "bodyType": "Small Open Bed",
+    "driveType": "rwd",
+    "seats": 3,
+    "transmission": "MT",
+    "fuelType": "Diesel",
+    "buyPrice": 410000000,
+    "baseDailyRate": 750000,
+    "fuelConsumptionKmPerLiter": 9.0,
+    "fuelTankCapacityLiters": 100,
+    "maintenanceBaseCost": 1100000
+  },
+  {
+    "id": "hayino-dutro-110-sd-bak",
+    "brand": "Hayino",
+    "model": "Dutro",
+    "trim": "110 SD Bak Terbuka MT",
+    "year": 2024,
+    "category": "commercial",
+    "bodyType": "Small Open Bed",
+    "driveType": "rwd",
+    "seats": 3,
+    "transmission": "MT",
+    "fuelType": "Diesel",
+    "buyPrice": 405000000,
+    "baseDailyRate": 740000,
+    "fuelConsumptionKmPerLiter": 9.0,
+    "fuelTankCapacityLiters": 100,
+    "maintenanceBaseCost": 1100000
+  },
+  {
+    "id": "mustibisha-l300-pick-up-flat",
+    "brand": "Mustibisha",
+    "model": "L300",
+    "trim": "2.5 Flat Bed Diesel MT",
+    "year": 2024,
+    "category": "commercial",
+    "bodyType": "Small Open Bed",
+    "driveType": "rwd",
+    "seats": 3,
+    "transmission": "MT",
+    "fuelType": "Diesel",
+    "buyPrice": 265000000,
+    "baseDailyRate": 510000,
+    "fuelConsumptionKmPerLiter": 10.5,
+    "fuelTankCapacityLiters": 60,
+    "maintenanceBaseCost": 780000
+  },
+  {
+    "id": "sukiza-carry-flat-bed",
+    "brand": "Sukiza",
+    "model": "Carry",
+    "trim": "1.5 Flat Bed MT",
+    "year": 2024,
+    "category": "commercial",
+    "bodyType": "Small Open Bed",
+    "driveType": "rwd",
+    "seats": 3,
+    "transmission": "MT",
+    "fuelType": "RON92",
+    "buyPrice": 160000000,
+    "baseDailyRate": 320000,
+    "fuelConsumptionKmPerLiter": 11.5,
+    "fuelTankCapacityLiters": 43,
+    "maintenanceBaseCost": 560000
   }
 ]

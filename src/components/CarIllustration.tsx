@@ -211,15 +211,15 @@ const VectorCar: React.FC<{ spec: VehicleCatalogItem; paintColor?: string; class
   fallback,
 }) => {
   const [, setArrived] = useState(0);
-  const art = peekCarArt(spec.id, spec.bodyType);
+  const art = peekCarArt(spec.id, spec.bodyType, spec.art);
   useEffect(() => {
     if (art !== undefined) return;
     let live = true;
-    void loadCarArt(spec.id, spec.bodyType).then(() => live && setArrived((n) => n + 1));
+    void loadCarArt(spec.id, spec.bodyType, spec.art).then(() => live && setArrived((n) => n + 1));
     return () => {
       live = false;
     };
-  }, [art, spec.id, spec.bodyType]);
+  }, [art, spec.id, spec.bodyType, spec.art]);
 
   if (art === null) return fallback;
   const { stroke, glow } = getOutline(paintColor);

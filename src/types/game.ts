@@ -82,6 +82,8 @@ export interface VehicleCatalogItem {
   commercial?: Partial<CommercialSpec>;
   /** The detailed body shape ("LMPV", "Coupe SUV"...). Only picks the drawing in 3D mode; no rule reads it */
   bodyType?: string;
+  /** This car's own drawing in public/cars (file name without .svg); otherwise a file named after its id, then its bodyType's */
+  art?: string;
   subCategory?: VehicleSubCategory;
   /** Driven wheels ('fwd' when omitted). Only '4x4' counts as an off-road car in the rules */
   driveType?: DriveType;
