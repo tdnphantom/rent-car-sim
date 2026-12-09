@@ -272,6 +272,22 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       ),
     },
     {
+      id: 'garages',
+      target: 'garage-bar',
+      tab: 'garage',
+      title: t('Garages and parking'),
+      body: (
+        <>
+          <p><Rich>{t('Cars are kept in **garages**. You start with a free **Home Carport** (**3 slots**). Press **Property & Garages** to lease more: a **Personal** business holds **1** garage, a **CV 3** and a **PT 8**. To swap your only one, press **End lease** first.')}</Rich></p>
+          <p><Rich>{t('A lease takes **3 months** of rent as a deposit, and **80%** comes back when you end it. Rent is paid every 30 days and follows your city\'s minimum wage. Unpaid for **3 days**, you are **evicted** until it is paid.')}</Rich></p>
+          <p><Rich>{t('Each kind has its own perks and drawbacks, listed on its card. Use the **Garage** selector on a car to move it.')}</Rich></p>
+          <p><Rich>{t('A car without a slot is in **Overflow**. On the **Street (Parkir Liar)** it is fined **Rp 150 ribu** a day, wears **twice** as fast and doubles the pawn risk. A **Mall Lot (Parkir Titipan)** costs **Rp 100 ribu** a day with none of that. Roadside Assistance makes both cheaper.')}</Rich></p>
+          <p><Rich>{t('During a **Banjir**, low cars parked at a Home Carport, Suburban Yard, Ruko or on the street lose condition. A **CBD Hub**, **Industrial Depot**, **flood wall** or **Mall Lot** keeps them dry.')}</Rich></p>
+          <p><Rich>{t('A **PT** can buy property outright (**SHM/HGB**): no rent, a yearly **0,25%** property tax, and it sells back at **85%**. Only owned property takes add-ons: **Fast charger**, **Flood wall** and **Canopy & CCTV**.')}</Rich></p>
+        </>
+      ),
+    },
+    {
       id: 'protection',
       target: 'fleet-card',
       tab: 'garage',

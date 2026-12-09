@@ -9,12 +9,15 @@ import type { GarageAddon, GarageArchetype, OwnedGarage } from '../types/game';
 import { showToast } from '../utils/toast';
 import { ConfirmModal } from './ConfirmModal';
 import { inputClass, ModalShell } from './ModalShell';
+import { getGarageTone } from '../utils/garage';
+import { GarageArt } from './GarageArt';
 import { GarageName } from './GarageName';
 import { NoTranslate } from './NoTranslate';
 
 const formatIDR = (n: number) => `Rp ${Math.round(n).toLocaleString('id-ID')}`;
 const primary = 'rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40';
 const plain = 'rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40';
+const art = 'mb-2 h-8 w-8 text-slate-500';
 const card = 'stub-card stub-nested rounded-xl border border-slate-700 bg-slate-950/60 p-4';
 
 /** Leasing, buying and fitting out the places the cars are kept */
@@ -42,6 +45,7 @@ export const GaragesPanel: React.FC<{ open: boolean; onClose: () => void }> = ({
     return (
       <div key={g.id} className={card} data-active={g.ownership === 'owned'}>
         <div className="stub-head">
+          <GarageArt kind={g.archetype} tone={getGarageTone(g)} className="mb-2 h-24 w-full" fallback={<Building2 className={art} />} />
           <div className="flex items-start justify-between gap-2">
             <p className="stub-title text-sm font-bold text-slate-100"><GarageName garage={g} /></p>
             <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">{g.ownership === 'owned' ? 'SHM/HGB' : t('Leased')}</span>
@@ -124,6 +128,7 @@ export const GaragesPanel: React.FC<{ open: boolean; onClose: () => void }> = ({
     return (
       <div key={archetype} className={card}>
         <div className="stub-head">
+          <GarageArt kind={archetype} tone="leased" className="mb-2 h-24 w-full" fallback={<Building2 className={art} />} />
           <p className="stub-title text-sm font-bold text-slate-100">{t(spec.label)}</p>
           <p className="text-xs text-slate-400"><NoTranslate>{spec.slots}</NoTranslate> {t('slots')}</p>
         </div>

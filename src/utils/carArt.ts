@@ -70,6 +70,10 @@ const load = (url: string): Promise<string | null> => {
   return request;
 };
 
+/** Any other line drawing served the same way (see GarageArt); undefined until it has been fetched */
+export const peekVectorArt = (url: string): string | null | undefined => loaded.get(url);
+export const loadVectorArt = load;
+
 const urlsFor = (id: string, bodyType: string | undefined): string[] => {
   const file = bodyType ? BODY_FILES[bodyType] : undefined;
   return [`/cars/${encodeURIComponent(id)}.svg`, ...(file ? [`/cars/${encodeURIComponent(file)}.svg`] : [])];

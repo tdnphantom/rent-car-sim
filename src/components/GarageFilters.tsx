@@ -37,7 +37,7 @@ export const GarageFilters: React.FC<{ prefs: GaragePrefs; onChange: (next: Gara
   ];
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" data-tour="garage-bar">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="group" aria-label={t('Filter by garage')}>
         <button onClick={() => onChange({ ...prefs, garage: 'all' })} aria-pressed={prefs.garage === 'all'} className={pill(prefs.garage === 'all')}>

@@ -1,5 +1,5 @@
 import { CLASS_RANK, getBookingClass, getCatalogItem } from '../engine/simulation';
-import type { BookingClass, OwnedVehicle } from '../types/game';
+import type { BookingClass, OwnedGarage, OwnedVehicle } from '../types/game';
 
 /** What the player is looking at in the Garage list. Remembered between visits. */
 export type StatusFilter = 'all' | 'ready' | 'trip' | 'service' | 'lowfuel' | 'worn' | 'decision' | 'taxoverdue' | 'reserved' | 'attention';
@@ -163,3 +163,7 @@ export function resolveView(prefs: GaragePrefs, fleetSize: number): 'cards' | 'c
   if (prefs.view !== 'auto') return prefs.view;
   return fleetSize >= GARAGE_AUTO_COMPACT_CARS ? 'compact' : 'cards';
 }
+
+/** Colour of a garage's drawing */
+export type GarageTone = 'owned' | 'leased' | 'mall' | 'danger';
+export const getGarageTone = (garage: OwnedGarage): GarageTone => (garage.evicted ? 'danger' : garage.ownership === 'owned' ? 'owned' : 'leased');
