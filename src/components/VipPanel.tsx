@@ -41,7 +41,7 @@ export const VipPanel: React.FC = () => {
   const fleet = useGameStore((s) => s.fleet);
   const bookings = useGameStore((s) => s.vipBookings);
   const cases = useGameStore((s) => s.legalCases);
-  const reputation = useGameStore((s) => s.reputation);
+  const reputation = useGameStore((s) => s.b2cReputation);
   const now = useGameStore((s) => s.totalHoursElapsed);
   const legalLevel = useGameStore((s) => s.upgrades.legalCounselLevel ?? 0);
   const lawyerLevel = useGameStore((s) => s.upgrades.lawyerLevel ?? 0);

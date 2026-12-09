@@ -51,6 +51,10 @@
   - Jetour → `Jotor`
   - Jaecoo → `Jekoc`
   - Chery → `Stroberi`
+  - Hino → `Hayino`
+  - Scania → `Snaika`
+  - MAN → `PRIA`
+  
 
 - **Parody Bank Names:** 
   - BRI → `Bank BRO`

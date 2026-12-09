@@ -2011,5 +2011,17 @@
   "A car without a slot is in **Overflow**. On the **Street (Parkir Liar)** it is fined **Rp 150 ribu** a day, wears **twice** as fast and doubles the pawn risk. A **Mall Lot (Parkir Titipan)** costs **Rp 100 ribu** a day with none of that. Roadside Assistance makes both cheaper.": "Mobil tanpa slot masuk **Parkir luar**. Di **Jalanan (Parkir Liar)** ia didenda **Rp 150 ribu** per hari, aus **dua kali** lebih cepat, dan risiko digadaikan jadi dua kali lipat. **Parkir Mal (Parkir Titipan)** bertarif **Rp 100 ribu** per hari tanpa semua itu. Bantuan Jalan membuat keduanya lebih murah.",
   "During a **Banjir**, low cars parked at a Home Carport, Suburban Yard, Ruko or on the street lose condition. A **CBD Hub**, **Industrial Depot**, **flood wall** or **Mall Lot** keeps them dry.": "Saat **Banjir**, mobil rendah yang parkir di Carport Rumah, Lahan Pinggir Kota, Ruko, atau di jalan kehilangan kondisi. **Hub CBD**, **Depo Industri**, **tembok banjir**, atau **Parkir Mal** menjaganya tetap kering.",
   "A **PT** can buy property outright (**SHM/HGB**): no rent, a yearly **0,25%** property tax, and it sells back at **85%**. Only owned property takes add-ons: **Fast charger**, **Flood wall** and **Canopy & CCTV**.": "**PT** bisa membeli properti (**SHM/HGB**): tanpa sewa, pajak properti **0,25%** per tahun, dan bisa dijual lagi seharga **85%**. Hanya properti milik sendiri yang bisa diberi tambahan: **Pengisi daya cepat**, **Tembok banjir**, serta **Kanopi & CCTV**.",
-  "Garages and parking": "Garasi dan parkir"
+  "Garages and parking": "Garasi dan parkir",
+  "Roadside Assistance standby bay": "Bay siaga Bantuan Jalan",
+  "In-house level": "Level internal",
+  "Tow truck ready, takes no garage slot.": "Truk derek siap, tidak memakai slot garasi.",
+  "The number is your **Overall** reputation, a blend of **B2C** (passenger rentals) and **B2B** (pickups and cargo vehicles). Hover it, or tap it on a phone, to see both with their trip counts. Banks read Overall; retail bookings and VIP jobs read B2C.": "Angka ini adalah reputasi **Keseluruhan** Anda, gabungan **B2C** (sewa penumpang) dan **B2B** (pikap dan kendaraan kargo). Arahkan kursor ke sana, atau ketuk di ponsel, untuk melihat keduanya beserta jumlah perjalanan. Bank membaca Keseluruhan; pesanan ritel dan pekerjaan VIP membaca B2C.",
+  "trips completed": "perjalanan selesai",
+  "Reputation breakdown": "Rincian reputasi",
+  "Overall reputation": "Reputasi keseluruhan",
+  "B2C (Retail)": "B2C (Ritel)",
+  "Passenger rentals": "Sewa penumpang",
+  "B2B (Commercial)": "B2B (Komersial)",
+  "Corporate and cargo": "Korporat dan kargo",
+  "Overall blends both by completed trips, plus 3 points when both reach 75%. Banks read Overall; retail bookings and VIP jobs read B2C.": "Keseluruhan menggabungkan keduanya menurut jumlah perjalanan selesai, ditambah 3 poin jika keduanya mencapai 75%. Bank membaca Keseluruhan; pesanan ritel dan pekerjaan VIP membaca B2C."
 }

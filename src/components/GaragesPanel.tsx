@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, Check } from 'lucide-react';
+import { Building2, Check, Truck } from 'lucide-react';
 import { GARAGE_ADDONS, GARAGE_ARCHETYPE_ORDER, GARAGE_ARCHETYPES, GARAGE_DEPOSIT_MONTHS, GARAGE_DEPOSIT_REFUND_SHARE, GARAGE_SELL_SHARE, MAX_GARAGES } from '../data/legalConfig';
 import { countGarageCars, getCityOrNeutral, getFreeholdQuote, getGaragePbb, getGarageRent } from '../engine/simulation';
 import { useT } from '../i18n/useT';
@@ -28,6 +28,7 @@ export const GaragesPanel: React.FC<{ open: boolean; onClose: () => void }> = ({
   const cash = useGameStore((s) => s.cash);
   const entity = useGameStore((s) => s.legalEntity);
   const hqCityId = useGameStore((s) => s.hqCityId);
+  const roadsideLevel = useGameStore((s) => s.upgrades.roadsideAssistanceLevel);
   const { leaseGarage, terminateGarageLease, buyFreeholdGarage, sellGarage, payGaragePbb, installGarageAddon } = useGameStore.getState();
   const [name, setName] = useState('');
   const [confirm, setConfirm] = useState<{ title: string; text: React.ReactNode; run: () => ActionResult } | null>(null);
@@ -154,8 +155,20 @@ export const GaragesPanel: React.FC<{ open: boolean; onClose: () => void }> = ({
     <ModalShell open={open} onClose={onClose} title={t('Property & Garages')} icon={<Building2 className="h-4 w-4 text-sky-400" />} widthClass="max-w-3xl">
       <div className="space-y-4">
         <p className="text-xs text-slate-400">
-          {t('Garages held')}: <NoTranslate>{garages.length}/{MAX_GARAGES[entity]}</NoTranslate>. {t('The roadside assistance truck has its own standby bay and takes no slot.')}
+          {t('Garages held')}: <NoTranslate>{garages.length}/{MAX_GARAGES[entity]}</NoTranslate>.
+          {roadsideLevel > 0 ? '' : <> {t('The roadside assistance truck has its own standby bay and takes no slot.')}</>}
         </p>
+        {roadsideLevel > 0 && (
+          <div className={`${card} flex items-center gap-4`}>
+            <GarageArt kind="towing" tone="leased" className="h-16 w-28 shrink-0" fallback={<Truck className="h-8 w-8 shrink-0 text-sky-400" />} />
+            <div className="min-w-0 text-xs text-slate-300">
+              <p className="stub-title text-sm font-bold text-slate-100">{t('Roadside Assistance standby bay')}</p>
+              <p className="mt-0.5">
+                {t('In-house level')} <NoTranslate>{roadsideLevel}</NoTranslate> · {t('Tow truck ready, takes no garage slot.')}
+              </p>
+            </div>
+          </div>
+        )}
         <div className="grid gap-3 md:grid-cols-2">{garages.map(owned)}</div>
         <div>
           <h3 className="text-sm font-bold text-slate-100">{t('Available property')}</h3>

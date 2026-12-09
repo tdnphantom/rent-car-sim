@@ -80,7 +80,10 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       target: 'hud-reputation',
       title: t('Reputation'),
       body: (
-        <p><Rich>{t('**Reputation** goes up when you finish trips well and down when things go wrong. Higher reputation means customers offer better prices. The number in brackets is how many cars you own.')}</Rich></p>
+        <>
+          <p><Rich>{t('**Reputation** goes up when you finish trips well and down when things go wrong. Higher reputation means customers offer better prices. The number in brackets is how many cars you own.')}</Rich></p>
+          <p><Rich>{t('The number is your **Overall** reputation, a blend of **B2C** (passenger rentals) and **B2B** (pickups and cargo vehicles). Hover it, or tap it on a phone, to see both with their trip counts. Banks read Overall; retail bookings and VIP jobs read B2C.')}</Rich></p>
+        </>
       ),
     },
     {

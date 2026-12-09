@@ -2657,6 +2657,24 @@ export type TripEventResolution =
   | { ok: false; error: string };
 
 /** Applies the chosen option of a vehicle's pending trip event. Pure: returns a new state. */
+/** Where a trip event's reputation change lands: the vehicle's channel, with a VIP failure always on B2B */
+const tripEventReputation = (
+  state: ReputationFields,
+  spec: VehicleCatalogItem | undefined,
+  rental: ActiveRental,
+  optionDelta: number,
+  charterBreach: boolean,
+  vipDelta: number
+) => {
+  const channel = getReputationChannel(spec);
+  // Breakdowns on a relief mission never cost reputation; a charter breach has its own fixed cost
+  let delta = charterBreach ? -CHARTER_BREACH_REPUTATION : rental.isCharityMission ? Math.max(0, optionDelta) : optionDelta;
+  if (channel === 'b2b' && delta < 0 && !charterBreach) delta *= B2B_BREAKDOWN_PENALTY_MULT;
+  let book = shiftReputation(getReputationBook(state), channel, delta);
+  if (vipDelta !== 0) book = shiftReputation(book, 'b2b', vipDelta);
+  return reputationFields(book);
+};
+
 export const resolveTripEvent = (
   state: GameState,
   vehicleUid: string,
@@ -2770,24 +2788,7 @@ export const resolveTripEvent = (
     state: {
       ...state,
       cash: state.cash + option.cashDelta - charterPenalty,
-      reputation: Math.min(
-        100,
-        Math.max(
-          0,
-          Number(
-            (
-              state.reputation +
-              // Breakdowns on a relief mission never cost reputation; a charter breach has its own fixed cost
-              (charterPenalty > 0
-                ? -CHARTER_BREACH_REPUTATION
-                : rental.isCharityMission
-                  ? Math.max(0, option.reputationDelta)
-                  : option.reputationDelta) +
-              vipRepDelta
-            ).toFixed(2)
-          )
-        )
-      ),
+      ...tripEventReputation(state, spec, rental, option.reputationDelta, charterPenalty > 0, vipRepDelta),
       fleet: state.fleet.map((v) => (v.uid === vehicleUid ? updatedVehicle : v)),
       ledger: ledger.slice(0, 200),
       legalCases: vipLawsuit ? [...(state.legalCases ?? []), vipLawsuit] : state.legalCases,
@@ -4040,7 +4041,7 @@ export const resolveLegalCase = (
     state: {
       ...state,
       cash: state.cash - cost,
-      reputation: Math.min(100, Math.max(0, Number((state.reputation + repDelta).toFixed(2)))),
+      ...(repDelta !== 0 ? applyReputation(state, 'b2b', repDelta) : {}),
       legalCases: state.legalCases.filter((c) => c.id !== caseId),
       ledger: ledger.slice(0, 200),
       activityLog: [
@@ -4289,6 +4290,75 @@ export const summarizeCashflow = (book: CashflowBook, currentDay: number, span: 
 };
 
 /* ------------------------------------------------------------------ */
+/* Reputation: Overall, B2C (retail) and B2B (commercial)              */
+/* ------------------------------------------------------------------ */
+
+export type ReputationChannel = 'b2c' | 'b2b';
+export interface ReputationBook {
+  b2c: number;
+  b2b: number;
+  b2cTrips: number;
+  b2bTrips: number;
+}
+
+export const B2C_START_REPUTATION = 60;
+export const B2B_START_REPUTATION = 50;
+/** Retail trips counted as already done when blending, so the first commercial trip cannot swing a young company */
+export const B2C_BLEND_FLOOR_TRIPS = 20;
+export const REPUTATION_SYNERGY_AT = 75;
+export const REPUTATION_SYNERGY_BONUS = 3;
+/** A breakdown costs a commercial customer more: their goods are late */
+export const B2B_BREAKDOWN_PENALTY_MULT = 1.5;
+
+/** Body types that earn B2B reputation: pickups and cargo vehicles */
+export const B2B_BODY_TYPES: ReadonlySet<string> = new Set(['Pickup', 'Pickup Single Cab', 'Blindvan', 'Small Box', 'Reefer', 'Open Bed', 'Big Box']);
+export const isB2BVehicle = (spec: Pick<VehicleCatalogItem, 'bodyType'> | undefined): boolean => Boolean(spec?.bodyType && B2B_BODY_TYPES.has(spec.bodyType));
+export const getReputationChannel = (spec: Pick<VehicleCatalogItem, 'bodyType'> | undefined): ReputationChannel => (isB2BVehicle(spec) ? 'b2b' : 'b2c');
+
+const clampRep = (n: number) => Math.min(100, Math.max(0, Number(n.toFixed(2))));
+
+type ReputationFields = Partial<Pick<GameState, 'reputation' | 'b2cReputation' | 'b2bReputation' | 'b2cTripsCompleted' | 'b2bTripsCompleted'>>;
+
+/** Reads the book from a state; a save from before the split has all its reputation in B2C */
+export const getReputationBook = (s: ReputationFields): ReputationBook => ({
+  b2c: s.b2cReputation ?? s.reputation ?? B2C_START_REPUTATION,
+  b2b: s.b2bReputation ?? B2B_START_REPUTATION,
+  b2cTrips: s.b2cTripsCompleted ?? 0,
+  b2bTrips: s.b2bTripsCompleted ?? 0,
+});
+
+/** Trip-weighted blend of both, plus a small bonus when both are strong */
+export const getOverallReputation = (book: ReputationBook): number => {
+  const blended =
+    book.b2bTrips <= 0
+      ? book.b2c
+      : (book.b2c * Math.max(book.b2cTrips, B2C_BLEND_FLOOR_TRIPS) + book.b2b * book.b2bTrips) / (Math.max(book.b2cTrips, B2C_BLEND_FLOOR_TRIPS) + book.b2bTrips);
+  const synergy = book.b2c >= REPUTATION_SYNERGY_AT && book.b2b >= REPUTATION_SYNERGY_AT ? REPUTATION_SYNERGY_BONUS : 0;
+  return clampRep(blended + synergy);
+};
+
+/** Moves one channel (or both) by `delta`; `trip` also counts a completed trip */
+export const shiftReputation = (book: ReputationBook, channel: ReputationChannel | 'both', delta: number, trip = false): ReputationBook => ({
+  b2c: channel === 'b2b' ? book.b2c : clampRep(book.b2c + delta),
+  b2b: channel === 'b2c' ? book.b2b : clampRep(book.b2b + delta),
+  b2cTrips: book.b2cTrips + (trip && channel === 'b2c' ? 1 : 0),
+  b2bTrips: book.b2bTrips + (trip && channel === 'b2b' ? 1 : 0),
+});
+
+/** The state fields that hold a book */
+export const reputationFields = (book: ReputationBook) => ({
+  reputation: getOverallReputation(book),
+  b2cReputation: book.b2c,
+  b2bReputation: book.b2b,
+  b2cTripsCompleted: book.b2cTrips,
+  b2bTripsCompleted: book.b2bTrips,
+});
+
+/** Shifts a state's reputation and returns the fields to merge back */
+export const applyReputation = (state: ReputationFields, channel: ReputationChannel | 'both', delta: number, trip = false) =>
+  reputationFields(shiftReputation(getReputationBook(state), channel, delta, trip));
+
+/* ------------------------------------------------------------------ */
 /* Garages, depots and overflow parking                                */
 /* ------------------------------------------------------------------ */
 
@@ -4532,7 +4602,17 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
   const currentDay = getCurrentDay(nextHours);
 
   let cash = state.cash;
-  let reputation = state.reputation;
+  let book = getReputationBook(state);
+  let reputation = getOverallReputation(book);
+  /** Moves a channel (or both) and keeps the overall in step */
+  const moveRep = (channel: ReputationChannel | 'both', delta: number, trip = false) => {
+    book = shiftReputation(book, channel, delta, trip);
+    reputation = getOverallReputation(book);
+  };
+  const takeRepFrom = (s: ReputationFields) => {
+    book = getReputationBook(s);
+    reputation = getOverallReputation(book);
+  };
   let viralBoostUntilDay = state.viralBoostUntilDay;
   let hasCsrTaxCredit = state.hasCsrTaxCredit === true;
   const newLedgerEntries: LedgerEntry[] = [];
@@ -4776,7 +4856,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
           // Unpaid, but the whole country notices: a large reputation gain, no ledger income
           const viral = rental.charityRewardType === 'viral_csr';
           const gain = Number(((viral ? VIRAL_CSR_REPUTATION_TOPUP : getCharityReputationGain(spec, rental.charityTier ?? 'regional')) * (vehicle.parking?.reputationMult ?? 1)).toFixed(2));
-          reputation = Math.min(100, Number((reputation + gain).toFixed(2)));
+          moveRep('b2c', gain, true);
           if (viral) {
             viralBoostUntilDay = currentDay + VIRAL_BOOST_DAYS;
             hasCsrTaxCredit = true;
@@ -4788,7 +4868,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
           // The job already failed (penalties applied when it did): no pay, no reputation
         } else if (vip && rental.isVipSubstitute) {
           cash += rental.payout;
-          reputation = Math.max(0, Number((reputation - VIP_SUBSTITUTE_REPUTATION).toFixed(2)));
+          moveRep('b2b', -VIP_SUBSTITUTE_REPUTATION, true);
           newLedgerEntries.push({
             id: `led-${Date.now()}-${vehicle.uid}`,
             day: currentDay,
@@ -4802,7 +4882,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
           );
         } else if (vip) {
           cash += rental.payout;
-          reputation = Math.min(100, Number((reputation + VIP_SUCCESS_REPUTATION * (vehicle.parking?.reputationMult ?? 1)).toFixed(2)));
+          moveRep('b2b', VIP_SUCCESS_REPUTATION, true);
           newLedgerEntries.push({
             id: `led-${Date.now()}-${vehicle.uid}`,
             day: currentDay,
@@ -4814,7 +4894,9 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
           preNotes.push(`VIP job done: ${vip.title}. Paid Rp ${rental.payout.toLocaleString('id-ID')}, +${VIP_SUCCESS_REPUTATION} reputation.`);
         } else {
           cash += rental.payout;
-          reputation = Math.min(100, Number((reputation + (rental.isSpecialCharter ? CHARTER_SUCCESS_REPUTATION : 0.6) * (vehicle.parking?.reputationMult ?? 1)).toFixed(2)));
+          // Pickups and cargo vehicles earn the B2B score; the ruko's reputation bonus is a retail one
+          const channel = getReputationChannel(spec);
+          moveRep(channel, (rental.isSpecialCharter ? CHARTER_SUCCESS_REPUTATION : 0.6) * (channel === 'b2c' ? (vehicle.parking?.reputationMult ?? 1) : 1), true);
 
           newLedgerEntries.push({
             id: `led-${Date.now()}-${vehicle.uid}`,
@@ -5017,13 +5099,13 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
       const offered = evt.offeredExtensionRate ?? evt.options[0].payoutDelta;
       const accept = offered >= spec.baseDailyRate;
       const res = resolveTripEvent(
-        { ...state, cash, reputation, fleet: updatedFleet, ledger: [] },
+        { ...state, cash, ...reputationFields(book), fleet: updatedFleet, ledger: [] },
         uid,
         accept ? 'a' : 'b'
       );
       if (res.ok) {
         cash = res.state.cash;
-        reputation = res.state.reputation;
+        takeRepFrom(res.state);
         updatedFleet = res.state.fleet;
         newLedgerEntries.push(...res.state.ledger);
         note(
@@ -5038,10 +5120,10 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
     // Auto e-Toll: a Financial Manager keeps the toll cards topped up, so the bypass is taken straight away
     const tollCost = evt.kind === 'traffic_reroute' ? -(evt.options[0].cashDelta ?? 0) : 0;
     if (isFinanceDeskActive(state) && tollCost > 0 && cash >= tollCost) {
-      const res = resolveTripEvent({ ...state, cash, reputation, fleet: updatedFleet, ledger: [] }, uid, 'a');
+      const res = resolveTripEvent({ ...state, cash, ...reputationFields(book), fleet: updatedFleet, ledger: [] }, uid, 'a');
       if (res.ok) {
         cash = res.state.cash;
-        reputation = res.state.reputation;
+        takeRepFrom(res.state);
         updatedFleet = res.state.fleet;
         newLedgerEntries.push(...res.state.ledger);
         note(`Auto e-Toll top-up for ${who}: Rp ${tollCost.toLocaleString('id-ID')}, bypass taken.`);
@@ -5091,14 +5173,14 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
     prevHours,
     nextHours,
     state.eventFrequency ?? 'normal',
-    reputation,
+    book.b2c,
     upg.legalCounselLevel ?? 0,
     hqCityId,
     isScandalActive(state.scandalUntilDay, currentDay),
     upg.lawyerLevel ?? 0
   );
   cash += vipRes.cashDelta;
-  reputation = Math.min(100, Math.max(0, Number((reputation + vipRes.reputationDelta).toFixed(2))));
+  if (vipRes.reputationDelta !== 0) moveRep('b2b', vipRes.reputationDelta);
   newLedgerEntries.push(...vipRes.ledger);
   for (const t of vipRes.notes) note(t);
   if (vipRes.needsAttention || vipRes.cases.length > (state.legalCases ?? []).length) newEventSpawned = true;
@@ -5240,7 +5322,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
         if (Math.random() >= stopChance) return v;
         const spec = getCatalogItem(v.catalogId);
         cash -= fine;
-        reputation = Math.max(0, Number((reputation - repLoss).toFixed(2)));
+        moveRep(getReputationChannel(spec), -repLoss);
         newLedgerEntries.push({
           id: `led-ticket-${Date.now()}-${v.uid}`,
           day: currentDay,
@@ -5258,7 +5340,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
         // A tax stop also breaks a charter contract, on top of the fine
         const penalty = getCharterBreachPenalty(rental.charterValue ?? rental.payout);
         cash -= penalty;
-        reputation = Math.max(0, Number((reputation - CHARTER_BREACH_REPUTATION).toFixed(2)));
+        moveRep(getReputationChannel(spec), -CHARTER_BREACH_REPUTATION);
         newLedgerEntries.push({
           id: `led-charter-${Date.now()}-${v.uid}`,
           day: currentDay,
@@ -5332,7 +5414,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
           });
 
           if (cash < 0) {
-            reputation = Math.max(0, Number((reputation - 2.0).toFixed(2)));
+            moveRep('both', -2.0);
           }
 
           return {
@@ -5363,7 +5445,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
           description: `Working-capital installment (${loan.tenorMonths - loan.monthsRemaining + 1}/${loan.tenorMonths}) · ${getBank(loan.bankId)?.name ?? 'bank'}`,
           amount: loan.monthlyInstallment,
         });
-        if (cash < 0) reputation = Math.max(0, Number((reputation - 2.0).toFixed(2)));
+        if (cash < 0) moveRep('both', -2.0);
         return {
           ...loan,
           monthsRemaining: loan.monthsRemaining - 1,
@@ -5514,7 +5596,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
   const premiumBonus = Math.max(0, ...inUse.map((a) => a.premiumDemandBonus ?? 0));
   const spawnPerHour =
     garageDemandMult *
-    (0.28 + (reputation / 100) * 0.25) * demandByHour * market.demandMult * (viralActive ? VIRAL_DEMAND_MULT : 1) * (isScandalActive(state.scandalUntilDay, currentDay) ? SCANDAL_DEMAND_MULT : 1);
+    (0.28 + (book.b2c / 100) * 0.25) * demandByHour * market.demandMult * (viralActive ? VIRAL_DEMAND_MULT : 1) * (isScandalActive(state.scandalUntilDay, currentDay) ? SCANDAL_DEMAND_MULT : 1);
 
   if (
     activeRequests.length < maxQueueSize &&
@@ -5539,7 +5621,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
       return sp && getTier(sp) !== 'standard' ? [getTier(sp) as BookingClass] : [];
     });
     activeRequests.push(
-      createRentalRequest(updatedFleet, reputation, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, owned.length > 0 ? pickRandom(owned) : 'premium')
+      createRentalRequest(updatedFleet, book.b2c, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, owned.length > 0 ? pickRandom(owned) : 'premium')
     );
   }
 
@@ -5551,13 +5633,13 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
     Math.random() < perStep((spawnPerHour * FAST_CHARGER_EV_DEMAND_BONUS * charged.length) / updatedFleet.length, deltaHours)
   ) {
     activeRequests.push(
-      createRentalRequest(updatedFleet, reputation, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, undefined, getCatalogItem(pickRandom(charged).catalogId))
+      createRentalRequest(updatedFleet, book.b2c, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, undefined, getCatalogItem(pickRandom(charged).catalogId))
     );
   }
 
   // Special Charters: a separate, rarer stream for companies with some standing and no scandal
   if (
-    reputation >= CHARTER_MIN_REPUTATION &&
+    book.b2c >= CHARTER_MIN_REPUTATION &&
     !isScandalActive(state.scandalUntilDay, currentDay) &&
     updatedFleet.length > 0 &&
     activeRequests.length < maxQueueSize &&
@@ -5565,7 +5647,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
     Math.random() < perStep(CHARTER_SPAWN_PER_HOUR * demandByHour * market.demandMult, deltaHours)
   ) {
     activeRequests.push(
-      createSpecialCharterRequest(updatedFleet, reputation, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, nextHours)
+      createSpecialCharterRequest(updatedFleet, book.b2c, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, nextHours)
     );
   }
 
@@ -5601,7 +5683,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
   let nextState: GameState = {
     ...state,
     cash,
-    reputation,
+    ...reputationFields(book),
     viralBoostUntilDay: isViralBoostActive(viralBoostUntilDay, currentDay) ? viralBoostUntilDay : undefined,
     scandalUntilDay: isScandalActive(state.scandalUntilDay, currentDay) ? state.scandalUntilDay : undefined,
     hasCsrTaxCredit,

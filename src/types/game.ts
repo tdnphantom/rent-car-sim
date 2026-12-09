@@ -764,7 +764,14 @@ export interface GameState {
   /** Overflow fees start after this day: a breather for saves from before garages */
   parkingGraceUntilDay?: number;
   cash: number;
-  reputation: number; // 0 to 100
+  /** Overall reputation, 0 to 100: a blend of B2C and B2B (see getOverallReputation). Banks and prestige read this */
+  reputation: number;
+  /** Retail passenger rentals: 0 to 100 */
+  b2cReputation: number;
+  /** Corporate and commercial-vehicle work: 0 to 100 */
+  b2bReputation: number;
+  b2cTripsCompleted: number;
+  b2bTripsCompleted: number;
   totalHoursElapsed: number;
   speed: GameSpeed;
   /** Pause the clock automatically when a trip event needs a decision */
