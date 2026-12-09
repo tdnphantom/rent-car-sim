@@ -4436,7 +4436,7 @@ export const REPUTATION_SYNERGY_BONUS = 3;
 export const B2B_BREAKDOWN_PENALTY_MULT = 1.5;
 
 /** Body types that earn B2B reputation: pickups and cargo vehicles */
-export const B2B_BODY_TYPES: ReadonlySet<string> = new Set(['Pickup', 'Pickup Single Cab', 'Blindvan', 'Small Box', 'Reefer', 'Open Bed', 'Big Box']);
+export const B2B_BODY_TYPES: ReadonlySet<string> = new Set(['Pickup', 'Pickup Single Cab', 'Blindvan', 'Small Box', 'Reefer', 'Small Open Bed', 'Open Bed', 'Big Box']);
 export const isB2BVehicle = (spec: Pick<VehicleCatalogItem, 'bodyType'> | undefined): boolean => Boolean(spec?.bodyType && B2B_BODY_TYPES.has(spec.bodyType));
 export const getReputationChannel = (spec: Pick<VehicleCatalogItem, 'bodyType'> | undefined): ReputationChannel => (isB2BVehicle(spec) ? 'b2b' : 'b2c');
 

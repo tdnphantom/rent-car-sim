@@ -26,6 +26,7 @@ const BODY_FILES: Record<string, string> = {
   'Small Box': 'small-box',
   Reefer: 'reefer',
   'Open Bed': 'open-bed',
+  'Small Open Bed': 'small-open-bed',
   'Big Box': 'big-box',
 };
 

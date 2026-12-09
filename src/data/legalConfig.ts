@@ -577,6 +577,7 @@ export const COMMERCIAL_BY_BODY: Record<string, CommercialSpec> = {
   Blindvan: { class: 'light_commercial', payloadKg: 750, enclosed: true, allowedGarages: ANY, minEntity: 'personal' },
   'Small Box': { class: 'medium_commercial', payloadKg: 1800, enclosed: true, allowedGarages: BOX_GARAGES, minEntity: 'personal' },
   Reefer: { class: 'medium_commercial', payloadKg: 2000, enclosed: true, coldChain: true, allowedGarages: BOX_GARAGES, minEntity: 'cv' },
+  'Small Open Bed': { class: 'medium_commercial', payloadKg: 2000, enclosed: false, allowedGarages: BOX_GARAGES, minEntity: 'personal' },
   'Open Bed': { class: 'heavy_commercial', payloadKg: 3500, enclosed: false, allowedGarages: YARD_GARAGES, minEntity: 'cv' },
   'Big Box': { class: 'heavy_commercial', payloadKg: 5000, enclosed: true, allowedGarages: YARD_GARAGES, minEntity: 'cv' },
 };
@@ -640,7 +641,7 @@ export interface CommercialThemeSpec {
 }
 
 export const COMMERCIAL_THEMES: CommercialThemeSpec[] = [
-  { id: 'market', title: 'Pasar / Material UMKM', bodyTypes: ['Open Bed', 'Pickup Single Cab'], payoutMult: 1, minB2b: 0, cargoShare: [0.5, 0.95] },
+  { id: 'market', title: 'Pasar / Material UMKM', bodyTypes: ['Small Open Bed', 'Open Bed', 'Pickup Single Cab'], payoutMult: 1, minB2b: 0, cargoShare: [0.5, 0.95] },
   { id: 'courier', title: 'Kurir E-Commerce / FMCG', bodyTypes: ['Blindvan', 'Small Box', 'Big Box'], payoutMult: 1.05, minB2b: 0, cargoShare: [0.5, 0.95] },
   { id: 'coldchain', title: 'Logistik Cold-Chain / Farmasi', needs: 'coldChain', payoutMult: COLD_CHAIN_PAYOUT_MULT, minB2b: 0, cargoShare: [0.4, 0.9] },
   { id: 'survey', title: 'Survei Proyek / Tambang', needs: 'survey', payoutMult: 1.15, minB2b: 0, cargoShare: [0.2, 0.5], cargoKg: [150, 400] },
