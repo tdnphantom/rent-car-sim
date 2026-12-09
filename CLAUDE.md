@@ -54,7 +54,7 @@
   - Hino → `Hayino`
   - Scania → `Snaika`
   - MAN → `PRIA`
-  
+  - Isuzu → `Ahzusi` 
 
 - **Parody Bank Names:** 
   - BRI → `Bank BRO`
