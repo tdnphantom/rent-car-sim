@@ -291,6 +291,19 @@ function buildSteps(spawnRequest: () => void, t: (english: string) => string): T
       ),
     },
     {
+      id: 'commercial',
+      target: 'garage-bar',
+      tab: 'garage',
+      title: t('Commercial trucks and Uji KIR'),
+      body: (
+        <>
+          <p><Rich>{t('**Commercial trucks** (pickups, vans, box trucks, reefers, open beds) earn from **Sewa Niaga** freight charters, paid and judged on your **B2B** score. Heavy rain spoils **open** loads: **−30%** pay and **−2** B2B. Freight wears the truck **25%** more and burns **20%** more fuel.')}</Rich></p>
+          <p><Rich>{t('Reefers, open beds and big boxes need a **CV** or higher. Box and heavy trucks are **zoned** out of the Home Carport and CBD Hub; open beds and big boxes only fit a Suburban Yard or Industrial Depot.')}</Rich></p>
+          <p><Rich>{t('Every **6 months** a commercial truck needs its **Uji KIR** (**Rp 350 ribu** light, **Rp 650 ribu** medium and heavy). Press **Renew KIR** when the badge turns amber. Expired, it cannot be dispatched and draws a **Rp 250 ribu** Dishub fine on the street. A Financial Manager renews it for you.')}</Rich></p>
+        </>
+      ),
+    },
+    {
       id: 'protection',
       target: 'fleet-card',
       tab: 'garage',

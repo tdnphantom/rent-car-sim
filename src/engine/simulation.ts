@@ -120,6 +120,22 @@ import {
   STREET_SCAM_MULT,
   STREET_SCAM_WITH_ROADSIDE_MULT,
   CCTV_SCAM_MULT,
+  COMMERCIAL_FUEL_MULT,
+  COMMERCIAL_THEMES,
+  COMMERCIAL_WEAR_MULT,
+  KIR_AUTO_RENEW_DAYS_BEFORE,
+  KIR_COMPLIANCE_REPUTATION,
+  KIR_DUE_SOON_DAYS,
+  KIR_INTERVAL_DAYS,
+  KIR_LEGACY_GRACE_DAYS,
+  KIR_STREET_FINE_IDR,
+  MAX_OPEN_COMMERCIAL_REQUESTS,
+  RAIN_CARGO_B2B_PENALTY,
+  RAIN_CARGO_PAYOUT_PENALTY,
+  garageAccepts,
+  getCommercialSpec,
+  getCommercialTheme,
+  getKirFee,
   FAST_CHARGER_EV_DEMAND_BONUS,
   FAST_CHARGER_EV_SERVICE_MULT,
   DEPOT_SPECIALTY_SERVICE_MULT,
@@ -136,6 +152,9 @@ import type {
   ReksadanaHolding,
   BookingClass,
   VehicleCategory,
+  CommercialJob,
+  CommercialThemeId,
+  KirStatus,
   GarageArchetype,
   OwnedGarage,
   OverflowMode,
@@ -2428,7 +2447,7 @@ export const estimateFuelNeededPercent = (spec: VehicleCatalogItem, distanceKm: 
  * back. (While the customer has the car they top it up as needed, so local driving is not counted.)
  */
 export const estimateTripFuelNeedPercent = (spec: VehicleCatalogItem, request: RentalRequest, fuelMult = 1): number =>
-  estimateFuelNeededPercent(spec, getRouteInfo(request.originCoords, request.destinationCoords).distanceKm * 2, fuelMult);
+  estimateFuelNeededPercent(spec, getRouteInfo(request.originCoords, request.destinationCoords).distanceKm * 2, fuelMult * (request.commercial ? COMMERCIAL_FUEL_MULT : 1));
 
 /** Kilometres of driving still ahead on the road legs of a trip */
 const remainingLegKm = (rental: ActiveRental): number => {
@@ -2858,7 +2877,7 @@ export const normalizeBookingClass = (value: string): BookingClass =>
   value === 'luxury' ? 'premium' : CLASS_ORDER.includes(value as BookingClass) ? (value as BookingClass) : 'lcgc';
 
 export const isClassUpgrade = (spec: VehicleCatalogItem, request: RentalRequest): boolean =>
-  !request.isCharityMission && CLASS_RANK[getBookingClass(spec)] > CLASS_RANK[request.requiredCategory];
+  !request.isCharityMission && !request.commercial && CLASS_RANK[getBookingClass(spec)] > CLASS_RANK[request.requiredCategory];
 
 /** Hard limits for sending a car out by hand (and Level 1 auto-dispatch) */
 export const MIN_DISPATCH_CONDITION = 25;
@@ -2972,6 +2991,26 @@ export const getCharterBreachPenalty = (bookingPayout: number): number => Math.r
 /** Trouble that breaks a charter when it isn't properly fixed */
 export const isCharterBreakdown = (kind: TripEventKind): boolean => isRoadsideEvent(kind) || kind === 'out_of_fuel';
 
+/** What a vehicle can haul: its commercial spec, or a 4x4 for the light survey cargo */
+export const getFreightProfile = (spec: VehicleCatalogItem | undefined) => {
+  const cs = getCommercialSpec(spec);
+  if (cs) return cs;
+  return spec && is4x4(spec) && spec.seats >= 5 ? { class: 'light_commercial' as const, payloadKg: 400, enclosed: true, surveyCapable: true, minEntity: 'personal' as const } : undefined;
+};
+
+export const themeFitsVehicle = (themeId: CommercialThemeId, spec: VehicleCatalogItem | undefined): boolean => {
+  const profile = getFreightProfile(spec);
+  if (!spec || !profile) return false;
+  const theme = getCommercialTheme(themeId);
+  if (theme.bodyTypes && !(spec.bodyType && theme.bodyTypes.includes(spec.bodyType))) return false;
+  if (theme.needs === 'coldChain' && !profile.coldChain) return false;
+  if (theme.needs === 'survey' && !(profile.surveyCapable || spec.bodyType === 'Pickup' || is4x4(spec))) return false;
+  return true;
+};
+
+export const commercialJobFits = (job: CommercialJob, spec: VehicleCatalogItem): boolean =>
+  themeFitsVehicle(job.theme, spec) && (getFreightProfile(spec)?.payloadKg ?? 0) >= job.cargoKg;
+
 /**
  * Can this car take this booking? Class must be the requested one or higher (a free upgrade at
  * the original rate), with enough seats and the requested transmission.
@@ -2986,6 +3025,10 @@ export const canFulfillRequest = (
   if (vehicle.status !== 'idle' || vehicle.condition < minCondition || vehicle.fuelLevel < minFuel) return false;
   const spec = getCatalogItem(vehicle.catalogId);
   if (!spec) return false;
+  // A commercial vehicle with an expired Uji KIR may not go out
+  if (vehicle.kirStatus === 'overdue') return false;
+  // Freight bookings take a vehicle that suits the cargo, whatever its passenger class
+  if (request.commercial) return commercialJobFits(request.commercial, spec);
   // Charter clients expect the company livery
   if (request.isSpecialCharter && (isOffColor(vehicle, livery.companyColor) || !meetsCharterRules(vehicle, spec, request))) return false;
   // Relief missions take a people carrier or an SUV, nothing else (no class upgrades)
@@ -3020,7 +3063,7 @@ export const pickBestMatch = (eligible: OwnedVehicle[], request: RentalRequest, 
       return {
         v,
         spec,
-        step: request.isCharityMission ? 0 : CLASS_RANK[getBookingClass(spec)] - CLASS_RANK[request.requiredCategory],
+        step: request.isCharityMission || request.commercial ? 0 : CLASS_RANK[getBookingClass(spec)] - CLASS_RANK[request.requiredCategory],
         fuelOk: estimateTripFuelNeedPercent(spec, request, fuelMult) <= v.fuelLevel - 3,
         cut: (v.isUsed ? v.usedPayoutCut ?? 0.1 : 0) + (1 - getOffColorPayoutMult(v, livery)),
         offColor: getOffColorPayoutMult(v, livery) < 1,
@@ -3087,11 +3130,11 @@ export const estimateTripEconomics = (
   const base = applyFloodBonus(getTerrainAdjustedPayout(spec, request), spec, livery.flooded && !request.isCharityMission);
   const payout = applyOffColorCut(applySubsidizedPayoutCut(applyUsedPayoutCut(base, vehicle), vehicle), vehicle, livery);
   const fuelCost = Math.round(
-    (request.distanceKm / spec.fuelConsumptionKmPerLiter) * prices[spec.fuelType] * (getFuelPolicy(vehicle, spec) === 'ron92' ? RON92_PRICE_MULT : 1)
+    (request.distanceKm / spec.fuelConsumptionKmPerLiter) * (request.commercial ? COMMERCIAL_FUEL_MULT : 1) * prices[spec.fuelType] * (getFuelPolicy(vehicle, spec) === 'ron92' ? RON92_PRICE_MULT : 1)
   );
   // Condition lost ≈ km / 140 (× used-car wear); a service point costs about 2.2% of base cost
   const conditionLoss =
-    (request.distanceKm / 140) * getAgeMileageWearMultiplier(vehicle) * POWERTRAIN_WEAR_MULT[getPowertrainType(spec)] * (terrain ? TERRAIN_WEAR_MULT : 1) * (isKnocking(vehicle, spec) ? KNOCK_WEAR_MULT : 1);
+    (request.distanceKm / 140) * (request.commercial ? COMMERCIAL_WEAR_MULT : 1) * getAgeMileageWearMultiplier(vehicle) * POWERTRAIN_WEAR_MULT[getPowertrainType(spec)] * (terrain ? TERRAIN_WEAR_MULT : 1) * (isKnocking(vehicle, spec) ? KNOCK_WEAR_MULT : 1);
   const ageFactor = 1 + USED_SERVICE_COST_PER_YEAR * getPenaltyAgeYears(vehicle);
   const wearCost = Math.round(conditionLoss * getRoutineServiceBase(spec) * 0.022 * ageFactor * getMileageServiceMultiplier(getWearKm(vehicle)));
   return { payout, fuelCost, wearCost, netProfit: payout - fuelCost - wearCost };
@@ -3478,6 +3521,7 @@ export const assignVehicleToRequest = (
             ...(request.isSpecialCharter
               ? { isSpecialCharter: true, requiresIceOnly: request.requiresIceOnly, requiresManual: request.requiresManual, powertrainRule: request.powertrainRule, charterTheme: request.charterTheme, requiresNewUnit: request.requiresNewUnit, minListPrice: request.minListPrice, charterValue: request.offeredPayout }
               : {}),
+            ...(request.commercial && spec ? { commercial: { ...request.commercial, enclosed: getFreightProfile(spec)?.enclosed ?? true } } : {}),
             ...(autoDispatched ? { autoDispatched: true } : {}),
             ...(request.isCharityMission ? { isCharityMission: true, charityTier: getCharityTier(request), ...(request.charityRewardType === 'viral_csr' ? { charityRewardType: 'viral_csr' as const } : {}) } : {}),
           },
@@ -3574,6 +3618,18 @@ const pickAutoVehicle = (
   const { cond, fuel } = levelThresholds(level);
   const fits = candidates.filter((v) => canFulfillRequest(v, request, livery, cond, fuel));
   const specOf = (v: OwnedVehicle) => getCatalogItem(v.catalogId)!;
+
+  // Freight: any suitable truck, then the healthiest (level 3: the one that earns most)
+  if (request.commercial) {
+    if (level === 3) {
+      const ranked = fits
+        .map((v) => ({ v, eco: estimateTripEconomics(v, request, livery, prices) }))
+        .filter((x) => x.eco && x.eco.netProfit > 0 && estimateTripFuelNeedPercent(specOf(x.v), request, fuelMult) <= x.v.fuelLevel - 3)
+        .sort((a, b) => b.eco!.netProfit - a.eco!.netProfit);
+      return ranked[0]?.v ?? null;
+    }
+    return level === 1 ? (fits[0] ?? null) : (fits.reduce<OwnedVehicle | null>((a, b) => (!a || b.condition > a.condition ? b : a), null));
+  }
 
   if (level === 1) {
     // Blind: first car that can legally take it, class and margin ignored
@@ -4290,6 +4346,75 @@ export const summarizeCashflow = (book: CashflowBook, currentDay: number, span: 
 };
 
 /* ------------------------------------------------------------------ */
+/* B2B freight charters (Sewa Niaga)                                   */
+/* ------------------------------------------------------------------ */
+
+/** The commercial vehicles of a fleet, and the freight themes they can serve at this B2B reputation */
+export const getAvailableCommercialThemes = (fleet: OwnedVehicle[], b2b: number): CommercialThemeId[] =>
+  COMMERCIAL_THEMES.filter((th) => b2b >= th.minB2b && fleet.some((v) => v.status !== 'maintenance' && themeFitsVehicle(th.id, getCatalogItem(v.catalogId)))).map((th) => th.id);
+
+export const createCommercialRequest = (
+  fleet: OwnedVehicle[],
+  b2bReputation: number,
+  payoutMult: number,
+  cityId: string | null,
+  pending: RentalRequest[]
+): RentalRequest | null => {
+  const open = pending.filter((r) => r.commercial).length;
+  if (open >= MAX_OPEN_COMMERCIAL_REQUESTS) return null;
+  const themes = getAvailableCommercialThemes(fleet, b2bReputation);
+  if (themes.length === 0) return null;
+  const theme = getCommercialTheme(pickRandom(themes));
+  const refs = fleet
+    .map((v) => getCatalogItem(v.catalogId))
+    .filter((s): s is VehicleCatalogItem => Boolean(s) && themeFitsVehicle(theme.id, s));
+  const ref = pickRandom(refs);
+  const payload = getFreightProfile(ref)?.payloadKg ?? 500;
+  const cargoKg = theme.cargoKg
+    ? Math.min(payload, Math.round(randomBetween(theme.cargoKg[0], theme.cargoKg[1]) / 10) * 10)
+    : Math.max(50, Math.round((payload * randomBetween(theme.cargoShare[0] * 100, theme.cargoShare[1] * 100)) / 100 / 10) * 10);
+
+  const hubs = hubsOf(cityId);
+  const origin = pickRandom(hubs);
+  let destination = pickRandom(hubs);
+  if (theme.intercity) {
+    // Between towns: the farthest of a few random hubs from anywhere on the map
+    let best = destination;
+    let bestKm = 0;
+    for (let i = 0; i < 14; i++) {
+      const h = pickRandom(ALL_HUBS);
+      const km = getRouteInfo(origin.coords, h.coords).distanceKm;
+      if (h.name !== origin.name && km > bestKm) {
+        best = h;
+        bestKm = km;
+      }
+    }
+    destination = best;
+  }
+  while (destination.name === origin.name && hubs.length > 1) destination = pickRandom(hubs);
+  const route = getRouteInfo(origin.coords, destination.coords);
+  const durationDays = theme.intercity ? randomBetween(2, 4) : randomBetween(1, 3);
+  const distanceKm = Math.round(route.distanceKm * 2 + durationDays * randomBetween(25, 70));
+  const repMultiplier = 0.95 + (b2bReputation / 100) * 0.2;
+  const offeredPayout = Math.round((ref.baseDailyRate * durationDays * repMultiplier * payoutMult * theme.payoutMult) / 5000) * 5000;
+
+  return {
+    id: `req-${Date.now()}-${randomBetween(100, 999)}`,
+    customerName: generateCompanyCustomerName(),
+    requiredCategory: getBookingClass(ref),
+    minSeats: 1,
+    durationDays,
+    distanceKm,
+    offeredPayout,
+    expiresInHours: randomBetween(14, 32),
+    commercial: { theme: theme.id, title: theme.title, cargoKg },
+    originCoords: origin.coords,
+    destinationCoords: destination.coords,
+    destinationLabel: `${origin.name} → ${destination.name}`,
+  };
+};
+
+/* ------------------------------------------------------------------ */
 /* Reputation: Overall, B2C (retail) and B2B (commercial)              */
 /* ------------------------------------------------------------------ */
 
@@ -4426,7 +4551,8 @@ export const createStarterGarage = (cityId: string): OwnedGarage => placeGarage(
 /** The open slot that suits this car best; electric, Premium and Special cars go under cover first */
 export const findGarageSlot = (vehicle: OwnedVehicle, garages: OwnedGarage[], fleet: OwnedVehicle[]): OwnedGarage | undefined => {
   const spec = getCatalogItem(vehicle.catalogId);
-  const open = garages.filter((g) => !g.evicted && countGarageCars(fleet, g.id) < g.capacity);
+  // Box and heavy trucks are zoned out of the carport and the CBD hub
+  const open = garages.filter((g) => !g.evicted && countGarageCars(fleet, g.id) < g.capacity && garageAccepts(spec, g.archetype));
   if (!spec || (spec.fuelType !== 'Electric' && getTier(spec) === 'standard')) return open[0];
   const shelter = (g: OwnedGarage) => {
     const a = GARAGE_ARCHETYPES[g.archetype];
@@ -4463,6 +4589,21 @@ const getParking = (vehicle: OwnedVehicle, garages: OwnedGarage[], roadside: boo
   };
 };
 
+/**
+ * Uji KIR for a commercial vehicle: a car with none yet gets 180 days if it was just bought, or a 90-day
+ * grace if it came with a save from before KIR. Status is refreshed from the day.
+ */
+const withKir = (v: OwnedVehicle, hours: number): OwnedVehicle => {
+  if (!getCommercialSpec(getCatalogItem(v.catalogId))) return v.kirDueDay === undefined && v.kirStatus === undefined ? v : { ...v, kirDueDay: undefined, kirStatus: undefined };
+  const day = getCurrentDay(hours);
+  const fresh = v.purchasedAtHour === undefined || hours - v.purchasedAtHour < HOURS_PER_DAY;
+  const due = v.kirDueDay ?? day + (fresh ? KIR_INTERVAL_DAYS : KIR_LEGACY_GRACE_DAYS);
+  const status = getKirStatus(due, day);
+  return due === v.kirDueDay && status === v.kirStatus ? v : { ...v, kirDueDay: due, kirStatus: status };
+};
+
+export const getKirStatus = (dueDay: number, day: number): KirStatus => (day > dueDay ? 'overdue' : dueDay - day <= KIR_DUE_SOON_DAYS ? 'due' : 'ok');
+
 const sameParking = (a: ParkingEffects | undefined, b: ParkingEffects) =>
   Boolean(a) && (Object.keys(b) as Array<keyof ParkingEffects>).every((k) => a![k] === b[k]) && Object.keys(a!).length === Object.keys(b).length;
 
@@ -4486,9 +4627,15 @@ export const syncGarages = (state: GarageSlice): Partial<Pick<GameState, 'garage
     let v = original;
     // A save can never hold more cars than a garage has slots
     if (v.garageId && countGarageCars(fleet, v.garageId) >= (garages.find((g) => g.id === v.garageId)?.capacity ?? 0)) v = { ...v, garageId: null };
+    // A truck standing in a garage its zoning does not allow is moved out
+    if (v.garageId) {
+      const home = garages.find((g) => g.id === v.garageId);
+      if (home && !garageAccepts(getCatalogItem(v.catalogId), home.archetype)) v = { ...v, garageId: undefined };
+    }
     if (v.garageId === undefined) v = { ...v, garageId: findGarageSlot(v, garages, [...fleet, ...unplaced.slice(i + 1)])?.id ?? null };
     const parking = getParking(v, garages, roadside);
     if (!sameParking(v.parking, parking)) v = { ...v, parking };
+    v = withKir(v, state.totalHoursElapsed);
     if (v !== state.fleet[i]) changed = true;
     fleet.push(v);
   });
@@ -4567,7 +4714,7 @@ export const advanceGarageDay = (input: {
   });
 
   // Rent and eviction decide who still has a roof before the day's parking is charged
-  out.fleet = syncGarages({ garages: out.garages, fleet: out.fleet, hqCityId: out.garages[0]?.cityId ?? 'none', upgrades, totalHoursElapsed: 0, parkingGraceUntilDay: undefined })?.fleet ?? out.fleet;
+  out.fleet = syncGarages({ garages: out.garages, fleet: out.fleet, hqCityId: out.garages[0]?.cityId ?? 'none', upgrades, totalHoursElapsed: currentDay * HOURS_PER_DAY, parkingGraceUntilDay: undefined })?.fleet ?? out.fleet;
 
   if (currentDay > (input.graceUntilDay ?? 0)) {
     for (const mode of ['mall', 'street'] as const) {
@@ -4578,6 +4725,10 @@ export const advanceGarageDay = (input: {
       pay(`park-${mode}`, mode === 'mall' ? 'parking' : 'fine', mode === 'mall' ? `Mall lot parking (${cars} cars)` : `Dishub fines for street parking (${cars} cars)`, amount);
     }
   }
+
+  // An expired KIR on a truck left on the street draws its own Dishub fine
+  const kirStreet = out.fleet.filter((v) => v.kirStatus === 'overdue' && v.parking?.overflow === 'street' && v.status === 'idle').length;
+  if (kirStreet > 0) pay('kir-street', 'fine', `Dishub fines for expired KIR on the street (${kirStreet} trucks)`, kirStreet * days * KIR_STREET_FINE_IDR);
 
   const drowned: string[] = [];
   out.fleet = out.fleet.map((v) => {
@@ -4629,6 +4780,8 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
   const mechanicRefuel = upg.inHouseMechanicLevel > 0 && upg.autoRefuelEnabled;
   const fuelPricesNow = getFuelPrices(state.marketEvents);
   const hqCityId = state.hqCityId ?? null;
+  // Heavy rain (a flooding event in the HQ city) spoils open cargo
+  const heavyRain = isFloodActive(state.marketEvents, hqCityId);
   const entity: LegalEntityType = state.legalEntity ?? 'personal';
   const city = getCityOrNeutral(hqCityId);
   const serviceCostMult = getServiceCostMultiplier(hqCityId, entity);
@@ -4722,12 +4875,15 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
         POWERTRAIN_WEAR_MULT[getPowertrainType(spec)] *
         (rental.isCharityMission ? getCharityWearMult(rental.charityTier ?? 'regional') : 1) *
         (rental.terrainBonus ? TERRAIN_WEAR_MULT : 1) *
+        (rental.commercial ? COMMERCIAL_WEAR_MULT : 1) *
         (isKnocking(vehicle, spec) ? KNOCK_WEAR_MULT : 1);
       const conditionLoss = (kmThisTick / 140) * wearMultiplier;
       let nextCondition = Math.max(5, Number((vehicle.condition - conditionLoss).toFixed(2)));
 
       // Accidents, flood water and bad fuel strike while the car is moving
       let trip = step.rental;
+      // Heavy rain on an uncovered load: the cargo is wet, and it is judged when the trip ends
+      if (trip.commercial && !trip.commercial.enclosed && !trip.cargoSoaked && heavyRain) trip = { ...trip, cargoSoaked: true };
       let crashHit: { hit: IncidentHit; claim: number } | null = null;
       if (kmThisTick > 0) {
         const car = `${spec.brand} ${spec.model} (${vehicle.plateNumber})`;
@@ -4784,7 +4940,7 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
 
       // Fuel/charge burn from catalog km/L (km/kWh) and tank/battery capacity
       const litersUsed = kmThisTick / spec.fuelConsumptionKmPerLiter;
-      const fuelPercentUsed = (litersUsed / getTankCapacity(spec)) * 100 * city.fuelMultiplier;
+      const fuelPercentUsed = (litersUsed / getTankCapacity(spec)) * 100 * city.fuelMultiplier * (rental.commercial ? COMMERCIAL_FUEL_MULT : 1);
       // The tank can run dry: that stops the car and raises an out-of-fuel event below
       // While the customer has the car they fill up as needed, but never burn it below what the
       // drive back takes. The legs driven for the customer can run dry.
@@ -4893,18 +5049,25 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
           });
           preNotes.push(`VIP job done: ${vip.title}. Paid Rp ${rental.payout.toLocaleString('id-ID')}, +${VIP_SUCCESS_REPUTATION} reputation.`);
         } else {
-          cash += rental.payout;
-          // Pickups and cargo vehicles earn the B2B score; the ruko's reputation bonus is a retail one
-          const channel = getReputationChannel(spec);
+          // Uncovered cargo that got wet loses a share of the pay and some B2B reputation
+          const soaked = Boolean(rental.commercial && rental.cargoSoaked && !rental.commercial.enclosed);
+          const paid = soaked ? Math.round((rental.payout * (1 - RAIN_CARGO_PAYOUT_PENALTY)) / 1000) * 1000 : rental.payout;
+          cash += paid;
+          // Pickups, cargo vehicles and freight charters earn the B2B score; the ruko's reputation bonus is a retail one
+          const channel = rental.commercial ? 'b2b' : getReputationChannel(spec);
           moveRep(channel, (rental.isSpecialCharter ? CHARTER_SUCCESS_REPUTATION : 0.6) * (channel === 'b2c' ? (vehicle.parking?.reputationMult ?? 1) : 1), true);
+          if (soaked) {
+            moveRep('b2b', -RAIN_CARGO_B2B_PENALTY);
+            preNotes.push(`${vehicle.plateNumber}: the rain soaked the open load on this freight trip. Payout cut by ${Math.round(RAIN_CARGO_PAYOUT_PENALTY * 100)}% and −${RAIN_CARGO_B2B_PENALTY} B2B reputation.`);
+          }
 
           newLedgerEntries.push({
             id: `led-${Date.now()}-${vehicle.uid}`,
             day: currentDay,
             type: 'income',
             category: 'rental',
-            description: `${rental.isSpecialCharter ? 'Special Charter payout' : 'Rental payout'}: ${spec.brand} ${spec.model} (${vehicle.plateNumber})`,
-            amount: rental.payout,
+            description: `${rental.commercial ? 'Freight charter payout' : rental.isSpecialCharter ? 'Special Charter payout' : 'Rental payout'}: ${spec.brand} ${spec.model} (${vehicle.plateNumber})`,
+            amount: paid,
           });
         }
 
@@ -5390,6 +5553,28 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
     if (property.notes.length > 0) newEventSpawned = true;
   }
 
+  // 1i. With a Financial Manager at the desk, Uji KIR is renewed a few days before it lapses
+  if (currentDay > prevDay && isFinanceDeskActive(state)) {
+    updatedFleet = updatedFleet.map((v) => {
+      const spec = getCatalogItem(v.catalogId);
+      if (!spec || !getCommercialSpec(spec) || v.kirDueDay === undefined) return v;
+      const left = v.kirDueDay - currentDay;
+      const fee = getKirFee(spec);
+      if (left < 0 || left > KIR_AUTO_RENEW_DAYS_BEFORE || cash < fee) return v;
+      cash -= fee;
+      newLedgerEntries.push({
+        id: `led-kir-${currentDay}-${v.uid}`,
+        day: currentDay,
+        type: 'expense',
+        category: 'tax',
+        description: `Uji KIR (auto-renewed): ${spec.brand} ${spec.model} (${v.plateNumber})`,
+        amount: fee,
+      });
+      moveRep('b2b', KIR_COMPLIANCE_REPUTATION);
+      return { ...v, kirDueDay: v.kirDueDay + KIR_INTERVAL_DAYS, kirStatus: 'ok' as const };
+    });
+  }
+
   // 2. Process Monthly Loan Installments when crossing a new in-game day
   let updatedLoans: VehicleLoan[] = carriedLoans;
   if (currentDay > prevDay && carriedLoans.length > 0) {
@@ -5635,6 +5820,13 @@ export const advanceSimulationTick = (input: GameState, deltaHours = 1): GameSta
     activeRequests.push(
       createRentalRequest(updatedFleet, book.b2c, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, false, activeRequests, undefined, undefined, undefined, getCatalogItem(pickRandom(charged).catalogId))
     );
+  }
+
+  // Freight charters (Sewa Niaga): clients call once the company runs commercial vehicles, more as B2B grows
+  const commercialCount = updatedFleet.filter((v) => getFreightProfile(getCatalogItem(v.catalogId))).length;
+  if (commercialCount > 0 && Math.random() < perStep((0.025 + (book.b2b / 100) * 0.06) * demandByHour * market.demandMult * Math.min(1.5, 0.6 + 0.2 * commercialCount), deltaHours)) {
+    const job = createCommercialRequest(updatedFleet, book.b2b, market.payoutMult * city.payoutMultiplier * (viralActive ? VIRAL_PAYOUT_MULT : 1), hqCityId, activeRequests);
+    if (job) activeRequests.push(job);
   }
 
   // Special Charters: a separate, rarer stream for companies with some standing and no scandal

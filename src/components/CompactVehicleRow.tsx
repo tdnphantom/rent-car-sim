@@ -99,6 +99,11 @@ export const CompactVehicleRow: React.FC<CompactVehicleRowProps> = ({ vehicle, s
       {vehicle.reservedForManual && (
         <span className="rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-300">{vehicle.status === 'rented' ? t('Reserved Next') : t('Reserved')}</span>
       )}
+      {(vehicle.kirStatus === 'due' || vehicle.kirStatus === 'overdue') && (
+        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${vehicle.kirStatus === 'overdue' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'}`}>
+          {vehicle.kirStatus === 'overdue' ? t('KIR expired') : t('KIR due')}
+        </span>
+      )}
       {vehicle.taxOverdueSinceDay !== undefined && (
         <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-300">{t('Tax overdue')}</span>
       )}

@@ -109,9 +109,9 @@ export function countFleet(fleet: OwnedVehicle[]): FleetCounts {
   return c;
 }
 
-/** Worn below 60%, tax unpaid, or left on the street */
+/** Worn below 60%, tax unpaid, Uji KIR due or expired, or left on the street */
 export const needsAttention = (v: OwnedVehicle): boolean =>
-  v.condition < 60 || v.taxOverdueSinceDay !== undefined || v.parking?.overflow === 'street';
+  v.condition < 60 || v.taxOverdueSinceDay !== undefined || v.parking?.overflow === 'street' || v.kirStatus === 'due' || v.kirStatus === 'overdue';
 
 function matchesStatus(v: OwnedVehicle, status: StatusFilter): boolean {
   if (status === 'all') return true;

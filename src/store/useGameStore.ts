@@ -1,5 +1,13 @@
 import {
   DAYS_PER_YEAR, REFURB, GPS_TRACKER_PRICE_IDR, FM_AUDIT_WINDOW_DAYS, FM_DEFAULT_INVEST_LIMIT_IDR, FINANCE_OFFICE_TIERS, FINANCIAL_MANAGERS, FM_REROLLS_PER_MONTH, RESTORATION_HOURS, getRestorationCost, getFmRerollStatus, isFmBoardStale, MECHANIC_MAX_LEVEL, AUTO_HALF_OVERHAUL_RANGE, getPowertrainType, meetsPowertrainRule,
+  ENTITY_SHORT,
+  KIR_COMPLIANCE_REPUTATION,
+  KIR_INTERVAL_DAYS,
+  KIR_RENEW_WINDOW_DAYS,
+  entityMeets,
+  garageAccepts,
+  getCommercialSpec,
+  getKirFee,
   GARAGE_ADDONS,
   GARAGE_ARCHETYPES,
   GARAGE_DEPOSIT_MONTHS,
@@ -13,6 +21,7 @@ import { DAYS_PER_PLATE_CYCLE, DEFAULT_STARTER, STARTER_PRESETS, DEPOSITO_EARLY_
 import {
   advanceFinancialManager,
   advanceSimulationTick,
+  getKirStatus,
   applyReputation,
   B2B_START_REPUTATION,
   B2C_START_REPUTATION,
@@ -406,6 +415,8 @@ interface GameActions {
   assignVehicleToGarage: (vehicleUid: string, garageId: string | null) => ActionResult;
   setVehicleOverflowMode: (vehicleUid: string, mode: OverflowMode) => void;
   setAllOverflowMode: (mode: OverflowMode) => void;
+  /** Renews a commercial vehicle's Uji KIR for another 180 days */
+  renewVehicleKir: (vehicleUid: string) => ActionResult;
   /** Returns how many cars found a slot */
   autoAssignAllUnassigned: () => number;
   /** Borrows a bank's full working-capital limit (one loan per bank at a time, banks you qualify for) */
@@ -508,7 +519,10 @@ function migrateOverhaulFields(vehicle: OwnedVehicle): OwnedVehicle {
 
 /** Turns a used car listing into a garage unit, carrying over its wear and history */
 /** Why another car can't be bought under the current legal entity, or null */
-function fleetCapError(state: GameState): string | null {
+function fleetCapError(state: GameState, catalog?: VehicleCatalogItem): string | null {
+  // Reefers, open beds and big boxes need a registered company
+  const need = getCommercialSpec(catalog)?.minEntity;
+  if (need && !entityMeets(state.legalEntity, need)) return `${catalog?.brand} ${catalog?.model} is a commercial truck: it needs a ${ENTITY_SHORT[need]} or higher. Upgrade in the Upgrades tab.`;
   if (canAddVehicle(state.fleet.length, state.legalEntity)) return null;
   const spec = LEGAL_ENTITIES[state.legalEntity];
   const next = spec.nextTier ? LEGAL_ENTITIES[spec.nextTier].label : null;
@@ -1022,12 +1036,39 @@ export const useGameStore = create<GameStore>()(
         return { ok: true };
       },
 
+      renewVehicleKir: (vehicleUid) => {
+        const state = get();
+        const vehicle = state.fleet.find((v) => v.uid === vehicleUid);
+        const spec = getCatalogItem(vehicle?.catalogId ?? '');
+        if (!vehicle || !spec || !getCommercialSpec(spec) || vehicle.kirDueDay === undefined) return { ok: false, error: 'This vehicle does not need a KIR.' };
+        const day = getCurrentDay(state.totalHoursElapsed);
+        const overdue = day > vehicle.kirDueDay;
+        if (!overdue && vehicle.kirDueDay - day > KIR_RENEW_WINDOW_DAYS) return { ok: false, error: `The KIR can be renewed in the last ${KIR_RENEW_WINDOW_DAYS} days before it expires.` };
+        const fee = getKirFee(spec);
+        if (state.cash < fee) return { ok: false, error: 'Not enough cash for the KIR test.' };
+        const due = (overdue ? day : vehicle.kirDueDay) + KIR_INTERVAL_DAYS;
+        set({
+          cash: state.cash - fee,
+          // Renewing before it lapses earns B2B goodwill
+          ...(overdue ? {} : applyReputation(state, 'b2b', KIR_COMPLIANCE_REPUTATION)),
+          fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, kirDueDay: due, kirStatus: getKirStatus(due, day) } : v)),
+          ledger: [
+            { id: `led-kir-${day}-${vehicleUid}`, day, type: 'expense', category: 'tax', description: `Uji KIR: ${spec.brand} ${spec.model} (${vehicle.plateNumber})`, amount: fee } satisfies LedgerEntry,
+            ...state.ledger,
+          ].slice(0, 200),
+        });
+        return { ok: true };
+      },
+
       assignVehicleToGarage: (vehicleUid, garageId) => {
         const state = get();
         if (garageId !== null) {
           const garage = state.garages?.find((g) => g.id === garageId);
           if (!garage) return { ok: false, error: 'Unknown garage.' };
           if (garage.evicted) return { ok: false, error: 'You are evicted from this garage until the arrears are paid.' };
+          if (!garageAccepts(getCatalogItem(state.fleet.find((v) => v.uid === vehicleUid)?.catalogId ?? ''), garage.archetype)) {
+            return { ok: false, error: 'Zoning: this truck is not allowed in that kind of garage.' };
+          }
           if (countGarageCars(state.fleet.filter((v) => v.uid !== vehicleUid), garageId) >= garage.capacity) return { ok: false, error: 'That garage is full.' };
         }
         set({ fleet: state.fleet.map((v) => (v.uid === vehicleUid ? { ...v, garageId } : v)) });
@@ -1057,7 +1098,7 @@ export const useGameStore = create<GameStore>()(
         const catalog = getCatalogItem(catalogId);
         if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
         if (catalog.usedOnly) return { ok: false, error: 'This model is no longer sold new. Look for it in the used market.' };
-        const capError = fleetCapError(state);
+        const capError = fleetCapError(state, catalog);
         if (capError) return { ok: false, error: capError };
         if (state.cash < catalog.buyPrice) {
           return { ok: false, error: 'Insufficient cash for full purchase.' };
@@ -1105,7 +1146,7 @@ export const useGameStore = create<GameStore>()(
         const catalog = getCatalogItem(catalogId);
         if (!catalog) return { ok: false, error: 'Vehicle model not found.' };
         if (catalog.usedOnly) return { ok: false, error: 'This model is no longer sold new. Look for it in the used market.' };
-        const capError = fleetCapError(state);
+        const capError = fleetCapError(state, catalog);
         if (capError) return { ok: false, error: capError };
         if (isScandalActive(state.scandalUntilDay, getCurrentDay(state.totalHoursElapsed))) {
           return { ok: false, error: 'Credit frozen during the Public Scandal: banks will not approve new financing.' };
@@ -1491,7 +1532,7 @@ export const useGameStore = create<GameStore>()(
         const found = findListing([...state.usedListings, ...(state.refurbListings ?? [])], listingId);
         if (!found) return { ok: false, error: 'This car has already been sold.' };
         const { listing, catalog } = found;
-        const capError = fleetCapError(state);
+        const capError = fleetCapError(state, catalog);
         if (capError) return { ok: false, error: capError };
         const currentDay = getCurrentDay(state.totalHoursElapsed);
         const paint = resprayOnDelivery(respray, listing, catalog, state.companyColor, currentDay);
@@ -1526,7 +1567,7 @@ export const useGameStore = create<GameStore>()(
         const found = findListing([...state.usedListings, ...(state.refurbListings ?? [])], listingId);
         if (!found) return { ok: false, error: 'This car has already been sold.' };
         const { listing, catalog } = found;
-        const capError = fleetCapError(state);
+        const capError = fleetCapError(state, catalog);
         if (capError) return { ok: false, error: capError };
         if (isScandalActive(state.scandalUntilDay, getCurrentDay(state.totalHoursElapsed))) {
           return { ok: false, error: 'Credit frozen during the Public Scandal: banks will not approve new financing.' };
@@ -1619,6 +1660,8 @@ export const useGameStore = create<GameStore>()(
           return { ok: false, error: 'Special Charters only accept cars in your fleet colour. Respray it first.' };
         }
         if (!canFulfillRequest(vehicle, request, getLivery(state))) {
+          if (vehicle.kirStatus === 'overdue') return { ok: false, error: 'Its Uji KIR has expired. Renew the KIR before sending it out.' };
+          if (request.commercial) return { ok: false, error: 'This freight booking needs a suitable truck with enough payload (and a cold box for cold-chain).' };
           if (request.powertrainRule && !meetsPowertrainRule(catalog, request.powertrainRule)) {
             return { ok: false, error: request.powertrainRule === 'ev' ? 'This client only accepts a fully electric car.' : 'This client only accepts a hybrid or electric car.' };
           }

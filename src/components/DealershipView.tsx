@@ -55,6 +55,7 @@ import { FlipCard } from './FlipCard';
 import { CardTelemetry } from './CardTelemetry';
 import { REFURB, OLDER_GEN_RATE_CUT, MAX_FULL_OVERHAULS } from '../data/legalConfig';
 import { BadgeCheck } from 'lucide-react';
+import { CommercialInfo, CommercialLockBadge, commercialLock } from './CommercialInfo';
 import { matchesCarSearch } from '../utils/carSearch';
 import { Search } from 'lucide-react';
 import type { OwnedVehicle, UsedCarListing, VehicleCatalogItem, VehicleCategory, VehicleSubCategory } from '../types/game';
@@ -546,9 +547,10 @@ export const DealershipView: React.FC = () => {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {filteredCars.slice(0, Math.max(shownCount, starterIndex + 1)).map((car, carIndex) => {
           const ownedCount = getOwnedCount(car.id);
-          const canAffordCash = cash >= car.buyPrice;
+          const lockedFor = commercialLock(entityNow, car);
+          const canAffordCash = cash >= car.buyPrice && !lockedFor;
           const minDownPayment = Math.round(car.buyPrice * 0.2);
-          const canAffordMinDp = cash >= minDownPayment;
+          const canAffordMinDp = cash >= minDownPayment && !lockedFor;
           const roiDays = Math.ceil(car.buyPrice / Math.max(1, car.baseDailyRate));
 
           return (
@@ -640,6 +642,8 @@ export const DealershipView: React.FC = () => {
               </div>
 
               {/* Action Buttons */}
+              <CommercialInfo spec={car} className="mt-3" />
+              {lockedFor && <CommercialLockBadge need={lockedFor} className="mt-2" />}
               <div data-tour={carIndex === starterIndex ? 'dealer-buy' : undefined} className="mt-4 grid grid-cols-2 gap-2 pt-2">
                 <button
                   onClick={() => handleCashBuy(car)}
@@ -691,8 +695,9 @@ export const DealershipView: React.FC = () => {
               const effectiveDaily = Math.round((car.baseDailyRate * (1 - listing.payoutCut) * generationMult) / 5000) * 5000;
               const paintId = getListingPaintId(listing);
               const repaintCost = paintId === companyColor ? 0 : calculateRepaintCost(car);
-              const canAffordCash = cash >= listing.price;
-              const canAffordMinDp = cash >= Math.round(listing.price * 0.2);
+              const lockedFor = commercialLock(entityNow, car);
+              const canAffordCash = cash >= listing.price && !lockedFor;
+              const canAffordMinDp = cash >= Math.round(listing.price * 0.2) && !lockedFor;
               const roiDays = Math.ceil(listing.price / Math.max(1, effectiveDaily));
               const condColor =
                 listing.condition >= 60 ? 'bg-emerald-500' : listing.condition >= 30 ? 'bg-amber-500' : 'bg-rose-500';
@@ -849,6 +854,8 @@ export const DealershipView: React.FC = () => {
                     </div>
                   </div>
 
+                  <CommercialInfo spec={car} className="mt-3" />
+                  {lockedFor && <CommercialLockBadge need={lockedFor} className="mt-2" />}
                   <div className="mt-4 grid grid-cols-2 gap-2 pt-2">
                     <button
                       onClick={() => handleUsedCashBuy(listing, car)}

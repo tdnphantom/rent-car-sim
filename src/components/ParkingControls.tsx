@@ -1,7 +1,7 @@
 import React from 'react';
 import { Warehouse } from 'lucide-react';
-import { GARAGE_ARCHETYPES } from '../data/legalConfig';
-import { countGarageCars, getOverflowDailyFee } from '../engine/simulation';
+import { GARAGE_ARCHETYPES, garageAccepts } from '../data/legalConfig';
+import { countGarageCars, getCatalogItem, getOverflowDailyFee } from '../engine/simulation';
 import { useT } from '../i18n/useT';
 import { useGameStore } from '../store/useGameStore';
 import type { OverflowMode, OwnedVehicle } from '../types/game';
@@ -37,9 +37,10 @@ export const ParkingControls: React.FC<{ vehicle: OwnedVehicle; className?: stri
           <option value="">{t('No garage (outside)')}</option>
           {garages.map((g) => {
             const used = countGarageCars(fleet, g.id);
+            const zoned = !garageAccepts(getCatalogItem(vehicle.catalogId), g.archetype);
             return (
-              <option key={g.id} value={g.id} translate="no" disabled={g.evicted || (used >= g.capacity && vehicle.garageId !== g.id)}>
-                {g.renamed || !g.street ? g.customName : `${t(GARAGE_ARCHETYPES[g.archetype].shortLabel)} · ${g.street}`} ({used}/{g.capacity}){g.evicted ? ` · ${t('Evicted')}` : ''}
+              <option key={g.id} value={g.id} translate="no" disabled={g.evicted || zoned || (used >= g.capacity && vehicle.garageId !== g.id)}>
+                {zoned ? `${t('Zoning')}: ` : ''}{g.renamed || !g.street ? g.customName : `${t(GARAGE_ARCHETYPES[g.archetype].shortLabel)} · ${g.street}`} ({used}/{g.capacity}){g.evicted ? ` · ${t('Evicted')}` : ''}
               </option>
             );
           })}
